@@ -44,6 +44,7 @@ system ranked 1st on the official Track 1 final leaderboard with **0.6890**.
 sciencejudge/
 |-- api_client.py                 # Minimal multimodal API client
 |-- api_predict.py                # Two instruction-guided LLM predictors
+|-- data_stats.py                 # Aggregate private-corpus statistics
 |-- ensemble.py                   # Equal model votes and class multipliers
 |-- statistics.py                 # Paired paragraph-level stability analysis
 |-- train.sh                      # Checked LLaMA-Factory training entry point
@@ -179,6 +180,26 @@ agreement.
 The `--allow-data-upload` flag is mandatory because the configured endpoint
 may receive claims, captions, images, and derived analyses. Check the endpoint
 and dataset policies before use.
+
+## Dataset Statistics
+
+Recompute Table 1-style aggregate counts from local task-format or ShareGPT
+corpora without printing any source text:
+
+```bash
+python data_stats.py \
+  --input Base=path/to/base.jsonl \
+  --input Pattern-PPA=path/to/pattern_ppa.jsonl \
+  --input Operation-PPA=path/to/operation_ppa.jsonl \
+  --input Scaled-Operation-PPA=path/to/scaled_operation_ppa.jsonl \
+  --input Domain-PPA=path/to/domain_ppa.jsonl \
+  --json-output outputs/dataset_stats.json \
+  --markdown-output outputs/dataset_stats.md
+```
+
+For the PPA rows reported in the paper, pass the augmentation-only corpora,
+not the merged local-training files. Candidate acceptance and rejection counts
+remain available in each `ppa/generate.py` `report.json`.
 
 ## Local VLM Training and Inference
 

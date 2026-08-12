@@ -22,6 +22,7 @@ paragraph-level statistical-stability analysis.
 - final, unweighted, and five-predictor local-only ensemble modes;
 - paired paragraph-level bootstrap and randomization analysis;
 - aggregate augmentation counts, Domain provenance, and license statistics;
+- a local aggregate-statistics script for task-format and ShareGPT corpora;
 - a structured template for the single-author augmentation audit.
 - stratified audit sampling and quality-rate summarization code.
 
