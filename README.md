@@ -1,57 +1,75 @@
 # [NLPCC 2026] ScienceJudge: Pattern Perturbation Augmentation for Sentence-Level Scientific Claim Verification
 
-Official code repository for our NLPCC 2026 Shared Task 10 Track 1
-system, **ScienceJudge**.
+Official code repository for **ScienceJudge**, our NLPCC 2026 Shared Task 10
+Track 1 system.
 
-ScienceJudge verifies each sentence in an AI-generated scientific
-paragraph against a multimodal evidence bundle. It uses Pattern
-Perturbation Augmentation (PPA) to construct controlled hard negatives,
-then combines complementary local vision-language and
-instruction-guided LLM predictors through Class-Weighted Ensemble
-Inference.
+ScienceJudge models fine-grained reporting errors as recurring transformations
+of evidence--claim relations. Pattern Perturbation Augmentation (PPA) turns
+these transformations into controlled hard negatives, and Class-Weighted
+Ensemble Inference combines complementary local vision-language and
+instruction-guided LLM predictors.
 
 ## News
 
-- **[NLPCC 2026]:** ScienceJudge ranked 1st on the official Track 1
-  leaderboard.
+- **NLPCC 2026:** ScienceJudge ranked 1st on the official Track 1 leaderboard.
 
 ## Method
 
-PPA models reporting errors as recurring, label-specific transformations
-of evidence--claim relations. The released implementation includes:
+PPA uses three complementary augmentation strategies:
 
-- **Pattern-level instantiation:** preserves fine-grained error patterns;
-- **Operation-level abstraction:** reuses relation-changing operations
-  across compatible contexts;
-- **Cross-domain transfer:** applies induced operations to additional
-  scientific domains.
+- **Pattern-Level Instantiation** preserves a fine-grained error pattern,
+  including its target slot, relation change, and applicability conditions.
+- **Operation-Level Abstraction** groups related patterns into reusable
+  relation-changing operations. Scaled Operation PPA increases the number of
+  accepted realizations under the same operation inventory.
+- **Cross-Domain Transfer** applies the operations to Supported evidence from
+  additional scientific domains.
 
-The ensemble implementation combines seven hard-label predictors: five
-local predictors trained with Base Training, Pattern PPA, Operation PPA,
-Scaled Operation PPA, and Domain PPA, together with two
-instruction-guided LLM predictors.
+The final system ensembles seven hard-label predictors: five local
+vision-language predictors trained with Base Training, Pattern PPA, Operation
+PPA, Scaled Operation PPA, and Domain PPA, plus Boundary-aware and
+Compact-criteria instruction-guided LLM predictors. Every predictor has one
+raw vote; the released class multipliers reweight aggregate votes by predicted
+label.
 
 ## Results
 
-On the fixed local development set, ScienceJudge achieves an official
-average score of **0.8692**, improving over Base Training (**0.8124**).
-The submitted system ranked 1st on the official NLPCC 2026 Shared
-Task 10 Track 1 leaderboard with a final score of **0.6890**.
+On the fixed local development set, ScienceJudge achieves an official average
+score of **0.8692**, compared with **0.8124** for Base Training. The submitted
+system ranked 1st on the official Track 1 final leaderboard with **0.6890**.
 
 ## Repository Layout
 
 ```text
 sciencejudge/
-|-- api_client.py          # OpenAI-compatible multimodal API client
-|-- ensemble.py            # Seven-predictor ensemble and weight search
+|-- api_client.py                 # Minimal multimodal API client
+|-- api_predict.py                # Two instruction-guided LLM predictors
+|-- ensemble.py                   # Equal model votes and class multipliers
+|-- statistics.py                 # Paired paragraph-level stability analysis
+|-- vlm_predict.py                # Qwen3-VL adapter inference
 |-- configs/
-|   `-- ensemble.json      # Predictor order, weights, and search space
+|   |-- dataset_info.json         # LLaMA-Factory dataset registration
+|   |-- ensemble.json             # Seven predictors and recorded weights
+|   |-- qwen3_vl_qlora.yaml       # Shared 4-bit QLoRA configuration
+|   `-- training_variants.json    # Epoch count for each local predictor
+|-- docs/
+|   |-- api_usage.md              # Development API tokens and cost
+|   |-- augmentation_quality.md   # Aggregate generation and corpus counts
+|   |-- domain_sources.md         # Domain provenance and license statistics
+|   |-- prompt_manifest.md        # Prompt versions and hashes
+|   |-- reproducibility.md        # Release and non-redistribution scope
+|   |-- statistical_stability.md  # Reported post-hoc results
+|   `-- augmentation_audit_template.csv
 |-- ppa/
-|   |-- extract.py         # Extract four negative labels from JSONL
-|   |-- induce.py          # Generate reasons and summarize patterns
-|   `-- prompts/           # Reason and pattern-induction prompts
+|   |-- audit.py                  # Sample and summarize a local author audit
+|   |-- extract.py                # Extract four negative-label subsets
+|   |-- generate.py               # Generate and screen local PPA candidates
+|   |-- induce.py                 # Per-sample analysis and pattern induction
+|   |-- inventory.json            # 21 patterns and five operations
+|   `-- prompts/                  # Induction and augmentation prompts
+|-- prompts/                      # Instruction-guided predictor prompts
 |-- requirements.txt
-`-- README.md
+`-- requirements-vlm.txt
 ```
 
 ## Installation
@@ -62,10 +80,13 @@ cd NLPCC-sharetask10
 python -m pip install -r requirements.txt
 ```
 
+Install `requirements-vlm.txt` together with a compatible LLaMA-Factory
+environment only for local VLM training or inference.
+
 ## PPA Pattern Induction
 
-The induction pipeline operates on a local copy of the official
-training data. It first extracts the four negative labels:
+The induction pipeline operates on a local copy of the official training data.
+Extract the four negative labels:
 
 ```bash
 python ppa/extract.py \
@@ -73,16 +94,16 @@ python ppa/extract.py \
   --output-dir outputs/negatives
 ```
 
-Set the API credentials in the process environment. Credentials are not
-stored in this repository.
+Set the commercial API credentials in the process environment; credentials
+must not be stored in source files.
 
 ```bash
 export OPENAI_API_KEY=your-key
 export OPENAI_MODEL=your-model-id
 ```
 
-Generate sentence-level reasons and consolidate them into reusable
-patterns:
+Generate sentence-level analyses, then consolidate them into reusable pattern
+specifications:
 
 ```bash
 python ppa/induce.py reasons \
@@ -97,17 +118,127 @@ python ppa/induce.py patterns \
   --allow-data-upload
 ```
 
-The `--allow-data-upload` flag is required because the configured API
-may receive claims, evidence, captions, images, and derived analyses.
-Check the endpoint's data-handling policy before running the commands.
+`ppa/inventory.json` records the 21 induced pattern names and their mapping to
+five reusable operations. The exact released generation prompt snapshots are
+in `ppa/prompts/`. Actual generated Markdown and JSONL artifacts are not
+redistributed.
+
+## PPA Candidate Generation
+
+Candidate generation uses a local source file and a separate JSONL plan. Each
+plan row identifies a source paragraph, a zero-based Supported sentence index,
+and either one fine-grained pattern or one reusable operation:
+
+```json
+{"job_id":"pattern-1","source_id":"local-source-id","sentence_index":0,"pattern":"document_reference_shift"}
+{"job_id":"operation-1","source_id":"local-source-id","sentence_index":1,"operation":"scope_broadening"}
+```
+
+Run Pattern-Level Instantiation with a pattern plan:
+
+```bash
+python ppa/generate.py \
+  --strategy pattern \
+  --input path/to/local_supported_sources.jsonl \
+  --plan path/to/pattern_plan.jsonl \
+  --output-dir outputs/pattern_generation \
+  --image-dir path/to/images \
+  --allow-data-upload
+```
+
+Use `--strategy operation` with an operation plan. Scaled Operation PPA uses
+`--strategy scaled_operation` and a larger plan under the same five-operation
+inventory. Domain PPA uses `--strategy domain` with locally obtained
+cross-domain Supported sources.
+
+The script checks source-sentence identity, generated schema, target-label and
+operation consistency, local edit structure, and operation-specific boundary
+conditions. It writes `keep`, `review`, `drop`, and `error` decisions to a
+local report; only `keep` rows enter `accepted.jsonl`. Review rows require
+human inspection and are not silently accepted.
+
+Create a local audit sheet stratified by strategy and target label, annotate
+the three quality fields, and summarize the completed rows:
+
+```bash
+python ppa/audit.py sample \
+  --input pattern=path/to/pattern_accepted.jsonl \
+  --input operation=path/to/operation_accepted.jsonl \
+  --per-stratum 20 \
+  --output outputs/augmentation_audit.csv
+
+python ppa/audit.py summarize \
+  --input outputs/augmentation_audit.csv \
+  --output outputs/augmentation_audit.json
+```
+
+The audit is single-author, so the report does not compute inter-annotator
+agreement.
+
+The `--allow-data-upload` flag is mandatory because the configured endpoint
+may receive claims, captions, images, and derived analyses. Check the endpoint
+and dataset policies before use.
+
+## Local VLM Training and Inference
+
+Register `configs/dataset_info.json` in the local LLaMA-Factory data directory
+and place a locally constructed ShareGPT-format corpus at the configured file
+name. Train each variant with `configs/qwen3_vl_qlora.yaml`, applying the epoch
+count listed in `configs/training_variants.json`:
+
+```bash
+llamafactory-cli train configs/qwen3_vl_qlora.yaml
+```
+
+Run a trained Qwen3-VL LoRA adapter on local multimodal records:
+
+```bash
+python vlm_predict.py \
+  --base-model path/to/Qwen3-VL-8B-Instruct \
+  --adapter path/to/lora_adapter \
+  --input path/to/unlabeled_records.jsonl \
+  --image-dir path/to/images \
+  --output outputs/pattern.jsonl
+```
+
+The inference script ignores assistant messages and writes only `id` and the
+ordered sentence-level `labels`.
+
+## Instruction-Guided LLM Inference
+
+Run the Boundary-aware and Compact-criteria predictors separately. The input
+must contain evidence in an unlabeled user message, sentence text under
+`sentences` or `sentence_label`, and optional image paths under `images`.
+Gold labels and assistant messages are never read for inference.
+
+```bash
+python api_predict.py \
+  --predictor boundary \
+  --input path/to/unlabeled_records.jsonl \
+  --image-dir path/to/images \
+  --output outputs/boundary.jsonl \
+  --allow-data-upload
+
+python api_predict.py \
+  --predictor criteria \
+  --input path/to/unlabeled_records.jsonl \
+  --image-dir path/to/images \
+  --output outputs/criteria.jsonl \
+  --allow-data-upload
+```
+
+Prompt versions and SHA-256 hashes are listed in
+[`docs/prompt_manifest.md`](docs/prompt_manifest.md).
+Development-set token usage and cost are reported in
+[`docs/api_usage.md`](docs/api_usage.md).
 
 ## Ensemble Inference
 
-Place the seven JSONL prediction files in one directory using the
-filenames specified in `configs/ensemble.json`. Each record must contain
-an `id` and a sentence-level `labels` list.
+Place the seven JSONL prediction files in one directory using the filenames in
+`configs/ensemble.json`. Every record must contain an `id` and an ordered
+sentence-level `labels` list.
 
-Run class-weighted inference:
+Run final Class-Weighted Ensemble Inference:
 
 ```bash
 python ensemble.py vote \
@@ -116,7 +247,20 @@ python ensemble.py vote \
   --output outputs/ensemble.jsonl
 ```
 
-Search the disclosed development-set weight grid:
+The local-only result uses equal voting over Base Training and the four PPA
+predictors:
+
+```bash
+python ensemble.py vote \
+  --config configs/ensemble.json \
+  --pred-dir path/to/predictions \
+  --local-only \
+  --output outputs/local_only.jsonl
+```
+
+Ordinary equal voting over all seven predictors is available with
+`--unweighted`. To replay selection over the five recorded class-weight
+candidate vectors:
 
 ```bash
 python ensemble.py search \
@@ -126,12 +270,26 @@ python ensemble.py search \
   --report outputs/ensemble_search.json
 ```
 
+## Statistical Stability
+
+`statistics.py` implements the post-hoc paragraph-level paired bootstrap and
+paired randomization analyses used for development-set comparisons. Commands
+and interpretation are documented in
+[`docs/reproducibility.md`](docs/reproducibility.md); reported results are in
+[`docs/statistical_stability.md`](docs/statistical_stability.md).
+
 ## Data and Licensing
 
-The repository does not include the official dataset, cross-domain source
-corpus, images, generated JSONL files, model checkpoints, or prediction
-outputs. These files are excluded by `.gitignore`. Users must obtain and
-use each dataset according to its original terms and licenses.
+This repository does not contain the official dataset, cross-domain source
+corpus, article text or images, generated PPA datasets, model checkpoints, or
+development/test predictions. Users must obtain each source from its original
+provider and follow its terms.
+
+Aggregate Domain PPA provenance and license counts are provided in
+[`docs/domain_sources.md`](docs/domain_sources.md). Aggregate augmentation
+counts and the current audit status are reported in
+[`docs/augmentation_quality.md`](docs/augmentation_quality.md). See
+[`docs/reproducibility.md`](docs/reproducibility.md) for the full release scope.
 
 ## Citation
 
@@ -145,5 +303,4 @@ use each dataset according to its original terms and licenses.
 }
 ```
 
-The entry can be updated with the official proceedings metadata when it
-becomes available.
+The entry will be updated when the official proceedings metadata is available.

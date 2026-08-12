@@ -1,0 +1,7 @@
+{
+  "base": {"num_train_epochs": 5.0},
+  "pattern": {"num_train_epochs": 5.0},
+  "operation": {"num_train_epochs": 5.0},
+  "scaled_operation": {"num_train_epochs": 2.0},
+  "domain": {"num_train_epochs": 5.0}
+}

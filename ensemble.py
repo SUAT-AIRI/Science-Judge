@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
 import math
 import sys
@@ -29,16 +28,6 @@ PREDICTORS = (
     "criteria",
 )
 
-# This order also defines the nested-loop order of the reported grid search.
-SEARCH_ORDER = (
-    "Supported",
-    "Unsupported Entity",
-    "Scope Overgeneralization",
-    "Contradiction",
-    "Unsupported Causal Mechanistic",
-)
-
-
 class EnsembleError(ValueError):
     """Raised when an ensemble input or configuration is invalid."""
 
@@ -46,14 +35,16 @@ class EnsembleError(ValueError):
 @dataclass(frozen=True)
 class EnsembleConfig:
     predictor_files: dict[str, str]
+    local_predictors: tuple[str, ...]
     class_weights: dict[str, float]
     tie_order: tuple[str, ...]
-    search_space: dict[str, tuple[float, ...]]
+    candidate_class_weights: tuple[dict[str, float], ...]
 
 
 @dataclass(frozen=True)
 class PredictionBundle:
     ids: tuple[str, ...]
+    predictor_names: tuple[str, ...]
     by_predictor: dict[str, dict[str, list[str]]]
 
 
@@ -97,9 +88,10 @@ def load_config(path: Path) -> EnsembleConfig:
 
     required = {
         "predictors",
+        "local_predictors",
         "class_weights",
         "tie_order",
-        "search_space",
+        "candidate_class_weights",
         "objective",
     }
     unknown = set(value) - required
@@ -128,6 +120,13 @@ def load_config(path: Path) -> EnsembleConfig:
 
     class_weights = numeric_mapping(value["class_weights"], "class_weights")
 
+    local_predictors = value["local_predictors"]
+    expected_local = PREDICTORS[:5]
+    if not isinstance(local_predictors, list) or tuple(local_predictors) != expected_local:
+        raise EnsembleError(
+            "local_predictors must list Base and the four PPA predictors in order."
+        )
+
     tie_order = value["tie_order"]
     if (
         not isinstance(tie_order, list)
@@ -136,31 +135,31 @@ def load_config(path: Path) -> EnsembleConfig:
     ):
         raise EnsembleError("tie_order must contain each label exactly once.")
 
-    search_space = value["search_space"]
-    if not isinstance(search_space, dict) or tuple(search_space) != SEARCH_ORDER:
+    candidates = value["candidate_class_weights"]
+    if not isinstance(candidates, list) or not candidates:
+        raise EnsembleError("candidate_class_weights must be a non-empty list.")
+    parsed_candidates = tuple(
+        numeric_mapping(candidate, f"candidate_class_weights[{index}]")
+        for index, candidate in enumerate(candidates)
+    )
+    if len({tuple(candidate.items()) for candidate in parsed_candidates}) != len(
+        parsed_candidates
+    ):
+        raise EnsembleError("candidate_class_weights contains duplicates.")
+    if class_weights not in parsed_candidates:
         raise EnsembleError(
-            "search_space must follow the documented label and loop order."
+            "class_weights must be one of the disclosed candidate vectors."
         )
-    parsed_space: dict[str, tuple[float, ...]] = {}
-    for label, candidates in search_space.items():
-        if not isinstance(candidates, list) or not candidates:
-            raise EnsembleError(f"search_space[{label!r}] must be a non-empty list.")
-        values = [
-            positive_number(candidate, f"search_space[{label!r}]")
-            for candidate in candidates
-        ]
-        if len(values) != len(set(values)):
-            raise EnsembleError(f"search_space[{label!r}] contains duplicate values.")
-        parsed_space[label] = tuple(values)
 
     if value["objective"] != "mean_macro_f1_pem":
         raise EnsembleError("objective must be 'mean_macro_f1_pem'.")
 
     return EnsembleConfig(
         predictor_files=predictor_files,
+        local_predictors=tuple(local_predictors),
         class_weights=class_weights,
         tie_order=tuple(tie_order),
-        search_space=parsed_space,
+        candidate_class_weights=parsed_candidates,
     )
 
 
@@ -214,13 +213,17 @@ def load_prediction_file(path: Path) -> tuple[tuple[str, ...], dict[str, list[st
     return tuple(order), indexed
 
 
-def load_predictions(config: EnsembleConfig, pred_dir: Path) -> PredictionBundle:
+def load_predictions(
+    config: EnsembleConfig,
+    pred_dir: Path,
+    predictor_names: tuple[str, ...] = PREDICTORS,
+) -> PredictionBundle:
     root = pred_dir.resolve()
     by_predictor: dict[str, dict[str, list[str]]] = {}
     reference_ids: tuple[str, ...] | None = None
     reference: dict[str, list[str]] | None = None
 
-    for name in PREDICTORS:
+    for name in predictor_names:
         path = root / config.predictor_files[name]
         ids, predictions = load_prediction_file(path)
         if reference_ids is None:
@@ -244,7 +247,11 @@ def load_predictions(config: EnsembleConfig, pred_dir: Path) -> PredictionBundle
         by_predictor[name] = predictions
 
     assert reference_ids is not None
-    return PredictionBundle(ids=reference_ids, by_predictor=by_predictor)
+    return PredictionBundle(
+        ids=reference_ids,
+        predictor_names=predictor_names,
+        by_predictor=by_predictor,
+    )
 
 
 def count_votes(bundle: PredictionBundle) -> list[list[Counter[str]]]:
@@ -256,7 +263,7 @@ def count_votes(bundle: PredictionBundle) -> list[list[Counter[str]]]:
             sample_counts.append(
                 Counter(
                     bundle.by_predictor[name][sample_id][sentence_index]
-                    for name in PREDICTORS
+                    for name in bundle.predictor_names
                 )
             )
         counts.append(sample_counts)
@@ -413,15 +420,20 @@ def write_predictions(
 
 def run_vote(args: argparse.Namespace) -> None:
     config = load_config(args.config)
-    bundle = load_predictions(config, args.pred_dir)
+    predictor_names = config.local_predictors if args.local_only else PREDICTORS
+    bundle = load_predictions(config, args.pred_dir, predictor_names)
     weights = (
-        {label: 1.0 for label in LABELS} if args.unweighted else config.class_weights
+        {label: 1.0 for label in LABELS}
+        if args.unweighted or args.local_only
+        else config.class_weights
     )
     predictions = vote(count_votes(bundle), weights, config.tie_order)
     write_predictions(args.output, bundle.ids, predictions)
-    mode = "unweighted" if args.unweighted else "class-weighted"
+    mode = "local-only equal" if args.local_only else (
+        "unweighted" if args.unweighted else "class-weighted"
+    )
     print(
-        f"Wrote {len(bundle.ids)} paragraphs from {len(PREDICTORS)} "
+        f"Wrote {len(bundle.ids)} paragraphs from {len(predictor_names)} "
         f"predictors using {mode} voting to {args.output}."
     )
 
@@ -433,9 +445,9 @@ def run_search(args: argparse.Namespace) -> None:
     gold = load_gold(args.gold, bundle.ids)
 
     candidates: list[dict[str, object]] = []
-    spaces = [config.search_space[label] for label in SEARCH_ORDER]
-    for search_index, values in enumerate(itertools.product(*spaces), start=1):
-        weights = dict(zip(SEARCH_ORDER, values))
+    for search_index, weights in enumerate(
+        config.candidate_class_weights, start=1
+    ):
         metrics = evaluate(gold, vote(counts, weights, config.tie_order))
         candidates.append(
             {
@@ -461,9 +473,7 @@ def run_search(args: argparse.Namespace) -> None:
         "equal_model_votes": True,
         "objective": "(Macro-F1 + PEM) / 2",
         "tie_order": list(config.tie_order),
-        "search_space": {
-            label: list(values) for label, values in config.search_space.items()
-        },
+        "candidate_class_weights": list(config.candidate_class_weights),
         "searched": len(candidates),
         "configured_class_weights": config.class_weights,
         "configured_metrics": configured_metrics,
@@ -493,9 +503,15 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     vote_parser.add_argument(
         "--unweighted", action="store_true", help="Use ordinary majority voting."
     )
+    vote_parser.add_argument(
+        "--local-only",
+        action="store_true",
+        help="Use equal voting over Base and the four local PPA predictors.",
+    )
 
     search_parser = commands.add_parser(
-        "search", help="Search the disclosed class-weight grid on development data."
+        "search",
+        help="Evaluate the disclosed class-weight candidates on development data.",
     )
     search_parser.add_argument("--config", type=Path, required=True)
     search_parser.add_argument("--pred-dir", type=Path, required=True)
@@ -504,6 +520,8 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     search_parser.add_argument("--top-k", type=int, default=10)
 
     args = parser.parse_args(argv)
+    if args.command == "vote" and args.local_only and args.unweighted:
+        parser.error("--local-only already uses equal voting; omit --unweighted.")
     if args.command == "search" and args.top_k < 1:
         parser.error("--top-k must be at least 1.")
     return args

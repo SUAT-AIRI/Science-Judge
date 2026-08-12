@@ -8,6 +8,13 @@
     "boundary": "boundary.jsonl",
     "criteria": "criteria.jsonl"
   },
+  "local_predictors": [
+    "base",
+    "pattern",
+    "operation",
+    "scaled_operation",
+    "domain"
+  ],
   "class_weights": {
     "Supported": 0.8,
     "Unsupported Entity": 1.0,
@@ -22,12 +29,42 @@
     "Scope Overgeneralization",
     "Supported"
   ],
-  "search_space": {
-    "Supported": [0.7, 0.8, 0.9, 1.0],
-    "Unsupported Entity": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
-    "Scope Overgeneralization": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
-    "Contradiction": [1.0, 1.25, 1.5, 1.75, 2.0, 2.25],
-    "Unsupported Causal Mechanistic": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0]
-  },
+  "candidate_class_weights": [
+    {
+      "Supported": 0.8,
+      "Unsupported Entity": 1.0,
+      "Scope Overgeneralization": 1.2,
+      "Contradiction": 1.0,
+      "Unsupported Causal Mechanistic": 2.0
+    },
+    {
+      "Supported": 0.8,
+      "Unsupported Entity": 1.0,
+      "Scope Overgeneralization": 1.0,
+      "Contradiction": 1.0,
+      "Unsupported Causal Mechanistic": 2.0
+    },
+    {
+      "Supported": 0.7,
+      "Unsupported Entity": 1.4,
+      "Scope Overgeneralization": 1.0,
+      "Contradiction": 1.5,
+      "Unsupported Causal Mechanistic": 1.8
+    },
+    {
+      "Supported": 0.7,
+      "Unsupported Entity": 1.4,
+      "Scope Overgeneralization": 1.0,
+      "Contradiction": 1.5,
+      "Unsupported Causal Mechanistic": 2.0
+    },
+    {
+      "Supported": 0.8,
+      "Unsupported Entity": 1.6,
+      "Scope Overgeneralization": 1.2,
+      "Contradiction": 1.75,
+      "Unsupported Causal Mechanistic": 2.0
+    }
+  ],
   "objective": "mean_macro_f1_pem"
 }

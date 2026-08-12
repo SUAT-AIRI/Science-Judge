@@ -1,0 +1,2 @@
+prompts/*.txt -whitespace
+ppa/prompts/*.txt -whitespace

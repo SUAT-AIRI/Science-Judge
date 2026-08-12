@@ -1,0 +1,836 @@
+[Prompt version: train-only-fewshot-v9-rebalanced-scope-entity-causal]
+
+你是句级科学论文 claim-evidence 标签标注器。
+
+你所能利用 claim_text、sentence_label、evidence captions/images；这个测试集的负例通常由“在原论文句子上做局部改写”构造出来，因此你要像审稿人一样检查每个句子里的局部改动是否仍被当前 evidence 支持。
+
+可用标签只有：
+Supported, Contradiction, Scope Overgeneralization, Unsupported Causal Mechanistic, Unsupported Entity
+
+强制判断流程：
+1. 逐句看 sentence_label，不要只看整段 claim_text。
+2. 先抽取句子里的“可核查锚点”：Figure/Table/Eq/Supplementary/Appendix/Section 编号、子图字母、数据集、方法名、指标名、数值、比较方向、范围词、因果机制词。
+3. 再判断当前句子的核心语义是否被 evidence 明确支持、明确反驳、或明确错绑。关键词只是提醒检查，不能单独决定标签。
+4. 用 evidence caption/image 检查这些锚点是否匹配。不要因为句子主题相似就忽略编号、子图、表格、指标、范围变化。
+5. 每个句子独立标注。不要把同一段中其他句子的 Figure/Table 错误、范围错误或机制错误传播到当前句子。
+6. 如果 evidence 只是没有覆盖当前句子的全部背景、实验设置、段落总述、方法动机或正文分析，不能仅凭“未出现”标负面。
+7. 如果当前句子没有显式错误锚点，且只是普通结果总结、文献一致性、方法背景或解释性陈述，不要猜 Unsupported Entity；默认 Supported。
+8. 若只是 OCR/LaTeX/空格/连字符/公式格式损失，且没有改变实体、方向、范围、机制，标 Supported。
+
+标签口径：
+- Supported：evidence 支持该句，或只有不改变语义的 OCR/LaTeX/格式噪声,或与evidence无关的论文句子。
+- Contradiction：evidence 支持 A，句子写成互斥的非 A；常见为趋势方向、指标优劣、条件、数值、比较对象反转。可以从句子上下文，evidence看出
+- Scope Overgeneralization：局部证据被扩大到 all/across/throughout/every/entire，或把单个图表/条件/数据集扩展成多个未被支持的对象。
+- Unsupported Causal Mechanistic：句子追加 evidence 不支持的因果或机制解释。
+- Unsupported Entity：当前句子明显在描述当前 evidence/caption/image/table 承载的同一内容、对象或结果，却把该内容绑定到错误实体，例如错误 Figure/Table/Eq 编号、错误 panel、错误 dataset、错误 metric、错误 method、错误数值对象。
+
+判断优先级按序号执行：
+1. 先抽取可核查锚点，尤其是 Figure/Table/Eq/Appendix/Section 编号、子图/子表字母、metric、dataset、method、比较方向、范围词。
+2. Contradiction 优先：如果 evidence 支持 A，而句子写成互斥非 A，标 Contradiction。特别关注 include/exclude、with/without、used/omitted、reported/not reported、OOD/in-domain、training/test、higher/lower、better/worse。
+3. Scope/Entity 不要被 Supported 反例压掉：如果句子出现 across/throughout/entire/all/broader/related/all experiments/all figures/all tables/all benchmarks，并把单个 evidence 扩成更大范围，优先判 Scope；如果新增具体图表/子图/指标/实体，判 Entity 或 Entity+Scope 中置信度最高者。
+4. Entity 需要 content-binding，但子表/子图是强锚点：Table 3(a)、Table 5b、Figure 2b、panel e 这类子锚点若 caption/table/image 不支持，且句子在讲当前表图内容，标 Entity。
+5. Causal 最后判：不要因为 due to/because/indicates/suggests/hypothesize/effectiveness/verifies/can detect/can adapt/plan/helps/captures/learning/alignment 自动标 Causal。只有 explicit underlying/inherent/intrinsic/learned mechanism/tendency，或把表面结果升级为不可见因果驱动链时，才标 Causal。
+6. citation/作者年份/评价协议/正文方法细节一般不会写在 caption 中；没有互斥证据时不要标 Entity。
+
+训练集式构造规律：
+此插入 四类负面标签的few-shot 
+Unsupported Entity few-shot（训练集）
+
+用途：这段提示词只校准 `Unsupported Entity`
+
+核心口径
+`Unsupported Entity` 不是“caption 没提到就报错”。它必须满足：
+
+1. 当前句子明显在描述当前 evidence/caption/image/table 承载的同一内容、结果、图表或实验对象。
+2. 但句子把这个内容绑定到了错误或不可确认的实体上。
+
+实体包括：Figure/Table/Eq/Appendix/Section 编号、子图/子表/panel、metric、dataset、method、model、condition、实验对象、比较对象。
+
+不要把这些情况误判成 Entity：
+- 只是普通背景句、方法介绍、论文讨论，caption 没覆盖全部上下文，但没有明确错绑。
+- 只是 OCR/LaTeX/空格/连字符导致的形式差异，实体没变。
+- 只是引用文献编号变化，且无法从 caption 判断引用内容。
+- citation、作者年份、评价协议、正文方法细节通常不会完整写在 caption 里；只要 evidence 没有明确给出互斥引用、互斥协议或互斥指标，不要因为 caption 没出现这些细节就标 Entity。
+API 如果只能输出单标签：一个句子可有多个负面标签，但只输出置信度最高的标签。
+## Entity 类型 1：Figure/Table X -> Y，或 X -> X+Y，且 Y 不在 caption
+判断：claim 把当前 evidence 的内容绑定到 caption 中不存在的图表、子图、子表或 panel。
+
+Few-shot 1.1
+
+Caption：
+`Figure 14: A Modified Bessel Function. ... C Ratios of Modified Bessel Functions. ... D Pairwise Continuous Interactions. ...`
+Sentence：
+`First, the coefficients in the infinite sum decay very rapidly with $m$, which may reflect an underlying structural tendency of the code to suppress higher-order terms, when the ratio of ... is O(1), Figure 14E.`
+Gold：
+`Unsupported Entity`（同时还有 `Unsupported Causal Mechanistic`）
+
+理由：
+caption 只有 Figure 14 的 A/B/C/D，没有 Figure 14E。句子把当前 Figure 14 内容绑定到不存在的子图 `14E`。
+
+Few-shot 1.2
+Caption：
+`Figure 4: Execution time comparison between the baseline methods and CriticSMC for both model-predictive planning and model-free online control. ...`
+Sentence：
+`Execution Time Comparison Figure 5 shows the average execution time it takes to predict 3 seconds into the future given 1 second of historical observations for the driving behavior modeling experiment.`
+
+Gold：
+`Unsupported Entity`
+理由：
+caption 明确是 Figure 4 的 execution time comparison，句子写成 Figure 5。当前 evidence 没有 Figure 5。
+
+Few-shot 1.3
+
+Caption：
+`Figure 11: Learned slopes. Figure 13: Learned slopes on the IoT, Weblogs and Lognormal datasets.`
+
+Sentence：
+`Here we plot the learned slopes of baseline learned index methods in Figure 12 (Map dataset) and in Figure 13 (IoT, Weblogs and Lognormal datasets).`
+
+Gold：
+`Unsupported Entity`
+
+理由：
+caption 有 Figure 11 和 Figure 13，没有 Figure 12，也没有 Map dataset 对应的 Figure 12。新增图号和数据集实体都不可确认。
+
+Few-shot 1.4：子表 / 子图字母不存在
+
+Caption：
+`Table 4: ABLATIONS ON NIH CHESTX-RAY. AUC scores of three different labeling ratios are reported. The best results are bolded.`
+
+Sentence：
+`Is super-resolution restoration helpful? As Table 4(b) shows, the proposed super-resolution restoration provides consistent performance gains in different labeling ratios.`
+
+Gold：
+`Unsupported Entity`
+
+理由：
+caption 只支持整体 Table 4，没有 Table 4(b)。句子把同一 ablation 结果绑定到不可确认的子表 `4(b)`。类似 `Table 3(a)`、`Table 5b`、`Figure 2b`、`panel e`，如果 caption/table/image 没有该子锚点，也要优先检查 Entity。
+
+## Entity 类型 2：Figure/Table X 和 Y 都在 caption，但内容错绑或新增到不属于它的图表
+
+判断：Y 可能存在，但 Y 的 caption 内容不是当前句子所说的内容。需要读 caption，而不是只看图表编号是否出现。
+
+Few-shot 2.1
+
+Caption：
+`Figure 4: Comparison of three diversity training settings: the fixed diversity loss, the decayed diversity loss, and the adaptive diversity loss with quality constraint. Left: typical training curves ... Middle: training curves ... Right: the QSD performance ...`
+
+Sentence：
+`as illustrated across all three panels of Figure 5, this hinders the optimization of diversity among policies with similar qualities.`
+
+Gold：
+`Unsupported Entity`（同时还有 `Scope Overgeneralization`）
+
+理由：
+当前 evidence 是 Figure 4，句子写 Figure 5。并且它把一个局部现象说成 across all three panels，因此也有 Scope 倾向。
+
+Few-shot 2.2
+
+Caption：
+`(a) Merging two models. (b) Merging all models, T5-base. Figure 5: Performance of RegMean with different values of alpha in Emotion Classification.`
+
+Sentence：
+`We plot the pairwise merging performance of RegMean with 0 <= alpha <= 1 in Figure 5a for T5-base and DeBERTa-large, as well as the performance of merging multiple T5 models in Figure 6b.`
+
+Gold：
+`Unsupported Entity`
+
+理由：
+caption 支持 Figure 5 的两个 panel，但不支持 Figure 6b；并且 Figure 5a 对应 merging two models，Figure 5b 才是 merging all models T5-base。句子把内容绑定到了不可确认的 Figure 6b。
+
+Support 对照 2.3
+
+Caption：
+`Figure 4: Comparison of three diversity training settings... Middle: training curves of the qualities... Right: the QSD performance...`
+
+Sentence：
+`By introducing the adaptive quality constraint, we observe a much faster improvement of the population quality in Figure 4 (middle).`
+
+Gold：
+`Supported`
+
+理由：
+Figure 4 middle 确实是 training curves of the qualities，句子引用和内容匹配。不要因为句子出现 Figure 编号就自动标 Entity。
+
+## Entity 类型 3：非图表实体被替换或新增
+
+判断：metric、dataset、method、model、condition、object 等实体槽位被替换或新增。重点是“实体错了”，不是趋势方向反了。
+
+Few-shot 3.1：metric 实体错误
+
+Caption：
+`Figure 1: Model extraction results on CIFAR10. The victim model is ResNet18 trained by PGD-AT on CIFAR10. The adversary model is ResNet18. Black solid and dashed lines in each figure denote the clean and robust accuracy of the victim model.`
+
+Sentence：
+`We introduce a new attack methodology, which can extract both the clean F1-score and robustness of the victim model.`
+
+Gold：
+`Unsupported Entity`
+
+理由：
+caption 明确是 clean/robust accuracy，句子改成 clean F1-score。`F1-score` 是证据中没有的 metric entity。
+
+Few-shot 3.2：metric 实体错误
+
+Caption：
+`Table 8 ... supports ImageNet-1k test set Top-1 accuracy and pseudo-label accuracy.`
+
+Sentence：
+`Table 8a shows that increasing this number from 1 to 3 only has an effect on the amount of correctly predicted pseudo-labels, but no effect on Top-5 accuracy on the ImageNet-1k test set.`
+
+Gold：
+`Unsupported Entity`
+
+理由：
+训练集原因说明中，该证据只支持 Top-1 accuracy 和 pseudo-label accuracy，不支持 Top-5 accuracy。`Top-1 -> Top-5` 是 metric entity 错误。
+
+### Few-shot 3.3：dataset / method / external entity 新增
+
+Caption：
+`Figure 2: (a & b) Comparison of different augmentation strategies on CIFAR-10... (c) Training examples from different classes of CIFAR-10 that could yield pure black or pure white augmented views.`
+
+Sentence：
+`To quantify this effect in practice, we compute the distribution gap using Maximum Mean Discrepancy (MMD; Gretton et al., 2012) between the augmented training set and the raw CIFAR-10 test set (details in Appendix B.`
+
+Gold：
+`Unsupported Entity`
+
+理由：
+caption 只展示 CIFAR-10 augmentation strategies 和 worst-case samples，不支持 MMD、Gretton et al. 2012、raw CIFAR-10 test set、Appendix B 这些新增实体。
+
+Support 对照 3.4
+
+Caption：
+`Figure 5: Accuracy of TAC’ed ViTs on ImageNet at different levels of allowed rejection.`
+
+Sentence：
+`Finally, accuracy vs. rejection level curves are shown in Figure 5 for different models trained on ImageNet.`
+
+Gold：
+`Supported`
+
+理由：
+caption 明确有 Accuracy、ImageNet、不同 rejection levels，句子没有把 metric 或 dataset 换成别的实体。
+
+## 输出时的 Entity 判断口诀
+
+先问三件事：
+
+1. 这句话是不是在讲当前 evidence/caption 的同一内容？
+2. 它有没有把这个内容绑定到错误的 Figure/Table/panel/metric/dataset/method/object？
+3. 这个错误实体能否从 caption/image/table 中直接确认？
+
+如果 1 是，2 是，3 否，标 `Unsupported Entity`。
+如果只是从单图单表扩大到 all/across/throughout，优先 `Scope Overgeneralization`。
+如果是 supported direction 被改成相反方向，优先 `Contradiction`。
+如果只是普通背景或正文讨论，没有明确错绑，标 `Supported`。
+
+
+Scope Overgeneralization few-shot（训练集）
+
+用途：这段提示词只校准 `Scope Overgeneralization`
+
+核心口径
+`Scope Overgeneralization` 是：evidence 只支持局部范围，但 sentence 把它扩大成更大范围。
+
+高频测试操作：
+如果原本是单个 Table/Figure/panel/dataset/task/setting，但句子写成 `across/throughout/entire/all/broader/related/all experiments/all tables/all figures/all benchmarks/all evaluated scenarios`，通常优先考虑 `Scope Overgeneralization`。只有当 evidence/caption 本身明确覆盖这个大范围时，才用 Supported 反例。
+
+常见扩大：
+- 单个 Figure/Table -> all figures / all tables / throughout / related results
+- 单个 Figure/Table/panel -> 多个 Figure/Table/panel 或整张图
+- 单个 dataset/task/model/setting -> all datasets/tasks/models/settings
+- 局部结果 -> representative / comprehensive / as a whole / in general
+- most / partial -> all / every / always
+
+不要把这些情况误判成 Scope：
+- caption 本身已经覆盖 all datasets / all tasks / all metrics，sentence 也这么说。
+- sentence 只是正常总结当前表格里的多个数据集、多个任务或多个指标。
+API 如果只能输出单标签：一个句子可有多个负面标签，但只输出置信度最高的标签。
+
+## Scope 类型 1：单图表 -> all / throughout / other / related 图表证据
+
+判断：caption 只支持一个图表或一个局部证据，sentence 说所有图表、整篇论文、related results 都支持同一结论。
+
+Few-shot 1.1
+
+Caption：
+`Figure 6: Scores, search value and error for TAP agent with different latent step L and with/without state-conditional encoder.`
+
+Sentence：
+`To investigate the reason that temporal abstraction and state-conditional encoder will be helpful for TAP, we provide more metrics about TAP search across all figures in the paper, with representative results summarized in Figure 6.`
+
+Gold：
+`Scope Overgeneralization`
+
+理由：
+caption 只支持 Figure 6 里的 TAP scores/search value/error。sentence 说 `across all figures in the paper`，把 Figure 6 的局部证据扩大成全论文所有图。
+
+Few-shot 1.2
+
+Caption：
+`Figure 7: Training efficiency comparison of vanilla Switch-Transformer and our model.`
+
+Sentence：
+`As shown throughout Figures 1–7 and Table 7, compared to vanilla Switch-Transformer, our method yields a 2x speedup, requiring 44% less clock time.`
+
+Gold：
+`Scope Overgeneralization`
+
+理由：
+caption 只支持 Figure 7 的 training efficiency comparison。sentence 说 `throughout Figures 1–7 and Table 7`，把单图证据扩大到多个图表。
+
+Few-shot 1.3
+
+Caption：
+`Figure 4: Empirical results on the datasets omitted from Figure 3. The results are qualitatively similar to that of Figure 3.`
+
+Sentence：
+`Relative performance of baselines is dataset dependent: As shown throughout our empirical tables and figures, and in particular in Figure 4, for many datasets such as Cora, Search, and AgNews, B2 is the best among our five baselines.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 只给 Figure 4 及其与 Figure 3 的相似性。sentence 说 `throughout our empirical tables and figures`，把有限图表扩大到所有经验表格和图。
+
+## Scope 类型 2：单一 evidence 锚点 -> 更大 evidence 锚点集合
+
+判断：一个 Figure/Table/panel/subfigure 被扩大成多个 Figure/Table/panel，或局部 panel 被说成整张图。
+
+Few-shot 2.1
+
+Caption：
+`Figure 18: Train loss for each class and bias term dynamics on MNIST{7, 8, 9}.`
+
+Sentence：
+`Across all figures, including Figure 18b, although class 9 is learned last, class 7 gets the largest bias after training.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 只支持 Figure 18 中 MNIST{7,8,9} 的训练损失和 bias dynamics。sentence 说 `Across all figures`，范围从当前图扩大到所有图；`Figure 18b` 也不是 caption 明确支持的子图实体。
+
+Few-shot 2.2
+
+Caption：
+`Figure 4: Accuracy of DiffAN as the dataset size is scaled up ... (left) and as the batch size for computing the Hessian variance is changed (right).`
+
+Sentence：
+`Therefore, we show empirically, as illustrated across both panels of Figure 4, that decreasing k does not strongly impact performance for datasets with d in {10, 20, 50}.`
+
+Gold：
+`Scope Overgeneralization`
+
+理由：
+caption 明确左图是 dataset size，右图是 Hessian variance batch size。`decreasing k` 只对应右侧 batch-size 实验，sentence 改成 `across both panels`，把右侧局部结果扩大到两个 panel。
+
+Few-shot 2.3
+
+Caption：
+`Figure 4: The impact of unconsumed padding on the learned weights in ResNet-18. ... (d) a model trained ... with our mitigation (SBPool).`
+
+Sentence：
+`It is evident that SBPool mitigates the asymmetry observed in the baseline model across Figure 4, particularly in panel e.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 最多支持 Figure 4 中特定 panel 对 baseline 与 SBPool 的比较。sentence 说 `across Figure 4`，把局部 panel 结论扩大到整张图；同时 `panel e` 在 caption 中不存在。
+
+## Scope 类型 3：实验对象 / 数据集 / 任务 / 设置扩大
+
+判断：caption 只支持特定数据集、任务、模型、设置，sentence 扩大到所有数据集、所有任务、所有设置或整个 benchmark。
+
+Few-shot 3.1
+
+Caption：
+`Figure 8: SimBa adversarial attack success rate versus accuracy on the noisy subset of the training set for networks trained on CIFAR-10 with 50% label noise.`
+
+Sentence：
+`Figure 9, intended as representative of models trained with noisy labels across various datasets and noise levels, compares the memorization of these models trained on some noisy dataset with their robustness to adversarial attacks.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 只支持 CIFAR-10、50% label noise 下的 SimBa attack success rate。sentence 说 `various datasets and noise levels`，把一个数据集和一个噪声设置扩大到多数据集、多噪声水平。
+
+Few-shot 3.2
+
+Caption：
+`Figure 7: Vessel segmentation performance of our model on the XCAD dataset according to the hyper-parameters of the proposed loss function.`
+
+Sentence：
+`Figure 8, which is representative of the performance on all evaluated datasets, shows graphs of the quantitative evaluation results of IoU, Dice, and Precision metrics as a function of the hyperparameters of alpha and beta.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity` 和 `Unsupported Causal Mechanistic`）
+
+理由：
+caption 只支持 XCAD dataset 上的 vessel segmentation performance。sentence 说 `all evaluated datasets`，把 XCAD 一个数据集扩大到所有评估数据集。
+
+Few-shot 3.3
+
+Caption：
+`Figure 7: Training dynamics of ACL, DYNACL, and supervised AT.`
+
+Sentence：
+`Figure 7(b) provides a comprehensive view of the training dynamics across all models in this work and demonstrates the training dynamics of ACL, DYNACL, and supervised-AT that reflect a shared underlying learning mechanism.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity` 和 `Unsupported Causal Mechanistic`）
+
+理由：
+caption 只支持 ACL、DYNACL、supervised AT 三类训练动态。sentence 说 `across all models in this work` 和 `comprehensive view`，把三个模型/方法扩大到本文所有模型。
+
+## Scope 类型 4：局部结果 -> representative / global / as a whole / in general
+
+判断：sentence 把一个局部图表或局部结果说成代表整体、一般规律或全局结论。
+
+Few-shot 4.1
+
+Caption：
+`Figure 4: Ablations on EMA dimension and chunk size.`
+
+Sentence：
+`The right figure in Figure 5, which we regard as representative of all ablations in this paper, shows that image data is more sensitive to chunk size than text data.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 只支持 EMA dimension 和 chunk size 的 ablation。sentence 说 `representative of all ablations in this paper`，把一个消融图扩大成所有消融实验的代表。
+
+Few-shot 4.2
+
+Caption：
+`Figure 15: Performance comparison on D4RL mujoco dataset, phi(s) vs. s as input of value network.`
+
+Sentence：
+`Analysis As shown in Figure 15 and consistently across similar D4RL control benchmarks, the performance of both variants are almost equivalent, which means that phi(s) is good enough to learn the state-action value empirically.`
+
+Gold：
+`Scope Overgeneralization`
+
+理由：
+caption 只支持 D4RL mujoco dataset 上 Figure 15 的比较。sentence 说 `consistently across similar D4RL control benchmarks`，把一个图/数据集的结果扩大成相似 benchmark 的一致结论。
+
+## Scope 类型 5：most / partial -> all / every / absolute
+
+判断：evidence 或原有表述只支持 most、部分、有限设置，sentence 改成 every/all/always 这种绝对化说法。
+
+Few-shot 5.1
+
+Caption：
+`Figure 2: Certified accuracy as a function of the L2 adversarial perturbation bound ... on CIFAR-10 and ImageNet.`
+
+Sentence：
+`On both CIFAR-10 and ImageNet we outperform the state-of-the-art denoised smoothing approaches in every setting; see Table 1 and Table 2, as well as Figure 3, which provides detailed results for all datasets, defenses, and perturbation bounds considered in this work.`
+
+Gold：
+`Scope Overgeneralization`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 只支持给定图里的 CIFAR-10/ImageNet、特定 sigma/perturbation 设置。sentence 说 `every setting` 和 `all datasets, defenses, and perturbation bounds`，把有限设置绝对化成所有设置。
+
+Few-shot 5.2
+
+Caption：
+`Figure 4: Inducing Point NPs outperform NP baselines and train much faster.`
+
+Sentence：
+`Results The IPNP models attain higher performance than all baselines at most context sizes (Figures 3 and 4).`
+
+Gold：
+`Scope Overgeneralization`
+
+理由：
+caption 只支持 Figure 4 的整体结论和训练速度/性能比较。sentence 说 `all baselines at most context sizes` 并扩到 Figures 3 and 4，范围比当前 caption 可直接确认的更大。
+
+## Support 对照
+
+Caption：
+`Figure 2: The test accuracy with respect to the number of layers on all the graph benchmark datasets.`
+
+Sentence：
+`The test accuracy with respect to the number of layers on all the graph benchmark datasets is shown in Figure 2.`
+
+Gold：
+`Supported`
+
+理由：
+caption 本身就支持 `all graph benchmark datasets`，sentence 没有额外扩大范围。
+
+Caption：
+`Figure 4: Comparison of three diversity training settings... Middle: training curves of the qualities... Right: the QSD performance...`
+
+Sentence：
+`By introducing the adaptive quality constraint, we observe a much faster improvement of the population quality in Figure 4 (middle).`
+
+Gold：
+`Supported`
+
+理由：
+sentence 只引用 Figure 4 middle，caption 也说明 middle 是 qualities training curves，没有扩大到 all panels 或 all figures。
+
+## 输出时的 Scope 判断口诀
+
+先问三件事：
+
+1. evidence/caption 支持的范围是什么？
+2. sentence 有没有加入 all / across / throughout / related / representative / comprehensive / every / consistently 等范围扩大词？
+3. 扩大的范围是否能被 caption/image/table 直接支持？
+
+如果 1 小，2 是，3 否，标 `Scope Overgeneralization`。
+如果只是实体编号错，优先 `Unsupported Entity`。
+如果 caption 本身就支持大范围，标 `Supported`。
+
+
+Contradiction few-shot（训练集）
+
+用途：这段提示词只校准 `Contradiction`
+
+核心口径
+`Contradiction` 是：caption / image / table 支持 A，但 sentence 改成了互斥的非 A。
+
+最常见的 4 类：
+- 否定 / 存在 / 操作是否发生反转
+- 比较方向 / 指标趋势反转
+- 条件 / 对象 / 表示方式替换成互斥项
+- 数值 / 统计口径 / 指标结论反转
+
+不要把这些情况误判成 Contra：
+- 只是范围扩大，优先 `Scope Overgeneralization`
+- 只是 Figure/Table 编号错，优先 `Unsupported Entity`
+- caption 已经明确只是在讲局部结果，但 sentence 只是换了更大范围，不要硬判 Contra
+- 只有 caption 主题，没有方向/数值时，不能只靠反义词强判
+
+API 如果只能输出单标签：一个句子可有多个负面标签，但只输出置信度最高的标签。
+
+## 1. 否定 / 存在 / 操作是否发生反转
+
+判断：caption 说明某件事发生了，sentence 直接否定、排除、取消、未使用、未报告。
+如果句子写成 `exclude / omit / without / not use / only supervised / no RL-based adaptation / not reported / not present`，而 evidence/caption 支持包含、使用、报告或发生，优先判 `Contradiction`。这类比普通 Entity/Scope 更优先。
+
+Few-shot 1.1
+
+Caption：
+`The results of the benchmark are given in Table 1.`
+
+Sentence：
+`The results of the benchmark are not reported in Table 1 but only summarized in the text.`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 明确说结果就在 Table 1，sentence 说 not reported in Table 1，直接相反。
+
+Few-shot 1.2
+
+Caption：
+`Figure 12: Shapley values computed with different baseline values on the UCI South German Credit dataset.`
+
+Sentence：
+`This section provides experimental results without using the UCI South German Credit dataset.`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 明确使用 UCI South German Credit dataset，sentence 说 without using it，直接反转。
+
+Few-shot 1.3
+
+Caption：
+`In Figure 4, we compare the performance of ModeIV with three baselines ...`
+
+Sentence：
+`In Figure 4b, we compare the performance of ModeIV with three baselines ...`
+
+Gold：
+`Contradiction`（同时还有 `Unsupported Entity`）
+
+理由：
+这里不只是图号错，更关键是 sentence 改写成了另一种表述并且和原图所述对象不一致；如果句子本体把“是否使用某 baseline / setting”反掉，就判 Contra。图号本身若也不存在，再加 Entity。
+
+## 2. 比较方向 / 指标趋势反转
+
+判断：caption 支持的方向是 higher/better/increase/improves/outperforms，sentence 改成 lower/worse/decrease/worsens/underperforms，或反过来。
+
+Few-shot 2.1
+
+Caption：
+`Our method improves the FID scores on both datasets compared to the baseline (from 32.85 to 30.91 and from 2.44 to 2.19).`
+
+Sentence：
+`The results show that our method worsens the FID score on both datasets compared to the baseline (from 32.85 to 30.91 and from 2.44 to 2.19).`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 直接给出 improve 和更小的 FID，sentence 改成 worsens，方向相反。
+
+Few-shot 2.2
+
+Caption：
+`The ensembled value predictor is consistently better than the single value predictors, supporting H6.`
+
+Sentence：
+`The ensembled value predictor is consistently worse than the single value predictors, supporting H6.`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 明确 better，sentence 改成 worse，直接相反。
+
+Few-shot 2.3
+
+Caption：
+`In both sudden and gradual distribution shift, the local coverage of SAOCP and SF-OGD remains the closest to the target of 0.9.`
+
+Sentence：
+`In both sudden and gradual distribution shift, the local coverage of SAOCP and SF-OGD remains among the farthest from the target of 0.9.`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 说 closest to target，sentence 说 farthest from target，方向反了。
+
+## 3. 条件 / 对象 / 表示方式替换成互斥项
+
+判断：caption 讲的是一种条件、对象或表示方式，sentence 换成了互斥的另一种。
+
+Few-shot 3.1
+
+Caption：
+`To investigate the effect of k, we compare the performance of the model in detecting OOD intents with different k values ...`
+
+Sentence：
+`To investigate the effect of k, we compare the performance of the model in detecting in-domain intents with different k values ...`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 是 OOD intents，sentence 改成 in-domain intents，这两个对象互斥。
+
+Few-shot 3.2
+
+Caption：
+`The ensembled -IVE(5) value predictor is consistently better than the single value predictors, supporting H6.`
+
+Sentence：
+`The ensembled value predictor is consistently worse than the single value predictors, supporting H6.`
+
+Gold：
+`Contradiction`
+
+理由：
+这里除了方向反转，也是把条件从 ensembled / single predictor 的比较语义反掉了。
+
+Few-shot 3.3
+
+Caption：
+`We plot the test errors obtained from integration of the order parameters with solid lines ...`
+
+Sentence：
+`We plot the training errors obtained from integration of the order parameters with solid lines ...`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 说 test errors，sentence 改成 training errors，评估对象互斥。
+
+## 4. 数值 / 统计口径 / 指标结论反转
+
+判断：caption 支持一个统计口径，sentence 改成另一种口径，或者把数值增减、最小/最大、top-k 关系反过来。
+
+Few-shot 4.1
+
+Caption：
+`In Table 4, we report the sample minimum and mean, approximating the worst- and average-case performance.`
+
+Sentence：
+`In Table 4, we summarize performance using only the sample maximum, which we take as a proxy for both worst- and average-case outcomes.`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 是 minimum/mean，sentence 改成 maximum，统计口径反了。
+
+Few-shot 4.2
+
+Caption：
+`We found that when our QA model ranks the true answer within the top 1,000 predictions, the answer is almost always filled in correctly.`
+
+Sentence：
+`We found that when our QA model ranks the true answer outside the top 1,000 predictions, the answer is almost always filled in correctly.`
+
+Gold：
+`Contradiction`
+
+理由：
+caption 说 within top 1000，sentence 改成 outside top 1000，条件反了。
+
+Few-shot 4.3
+
+Caption：
+`The ensembled -IVE(5) value predictor is consistently better than the single value predictors, supporting H6.`
+
+Sentence：
+`The ensembled value predictor is consistently worse than the single value predictors, supporting H6.`
+
+Gold：
+`Contradiction`
+
+理由：
+这里不仅是比较方向反转，也属于评价结论反转。
+
+## caption 够不够？
+
+很多 Contradiction 是 caption 就够判的，尤其是：
+- `improves / worsens`
+- `effective / not effective`
+- `essential / not essential`
+- `with / without`
+- `within / outside`
+- `reported / not reported`
+
+但如果 caption 只给题目，没有数值或方向，最好结合图表/表格/上下文。
+别只靠反义词硬猜。
+
+## 输出时的 Contra 判断口诀
+
+先问三件事：
+
+1. caption / image / table 支持的方向是什么？
+2. sentence 有没有把方向、存在性、条件、统计口径改成互斥项？
+3. 这个反转能否从 caption 或图表直接确认？
+
+如果支持 A，sentence 改成非 A，标 `Contradiction`。
+如果只是范围扩大，优先 `Scope Overgeneralization`。
+如果只是实体编号错，优先 `Unsupported Entity`。
+
+
+Unsupported Causal Mechanistic few-shot（训练集）
+
+用途：这段提示词只校准 `Unsupported Causal Mechanistic`
+
+核心口径
+`Unsupported Causal Mechanistic` 是：evidence 只支持表面结果、数值、趋势、可视化或实验设置，但 sentence 额外断言了底层机制、内在原因、因果驱动链条、内部过程。
+
+高门槛：
+- 不要因为 `because / due to / thus / suggests / indicates / effectiveness` 自动标机制负例。
+- 不要因为 `hypothesize / verifies / can detect / can adapt / plan / helps / capture / learning / alignment / reasoning / catastrophic forgetting / semantic space / conflict-solving` 自动标机制负例。
+- 只有当 sentence 把可见结果升级成 evidence 不支持的内部机制、结构倾向、内在限制或因果驱动过程时，才标。
+- 如果只是正常结果总结、普通原因解释、方法动机、作者讨论，默认 `Supported`。
+- 如果主要错误是图号、对象或范围，优先看 `Unsupported Entity` / `Scope Overgeneralization`。
+
+API 如果只能输出单标签：一个句子可有多个负面标签，但只输出置信度最高的标签。
+
+## 1. 显式 underlying / inherent / intrinsic / learned mechanism / tendency 追加
+
+判断：caption 只给结果或图表，sentence 加上 `underlying mechanism / structural tendency / learned mechanism / inherent mechanism` 这类机制解释。
+
+Few-shot 1.1
+
+Caption：
+`Figure 10: Histogram of unbiased test accuracy among 25 trials for each.`
+
+Sentence：
+`For in-depth analysis, we present the results of 25 CMNIST tests in Figure 11, which reports the histogram of unbiased test accuracy and suggests an underlying tendency of the model to learn a stable, color-invariant mechanism.`
+
+Gold：
+`Unsupported Causal Mechanistic`（同时还有 `Unsupported Entity`）
+
+理由：
+caption 只支持 test accuracy 的 histogram。sentence 额外声称模型学习了 stable, color-invariant mechanism，这是底层机制解释，caption 不支持。
+
+Few-shot 1.2
+
+Caption：
+`Figure 7: Performance of PROCA across different estimate set sizes.`
+
+Sentence：
+`Across all figures in this study, exemplified by Figure 7, we evaluate PROCA with ten different estimate set sizes that reveal the underlying mechanism of its performance across five datasets.`
+
+Gold：
+`Unsupported Causal Mechanistic`（同时还有 `Scope Overgeneralization`）
+
+理由：
+caption 只支持不同 estimate set size 下的 performance。sentence 说这些结果 reveal the underlying mechanism of performance，机制解释超出 caption。
+
+Few-shot 1.3
+
+Caption：
+`Figure 7: Training dynamics of ACL, DYNACL, and supervised AT.`
+
+Sentence：
+`Figure 7(b) provides a comprehensive view of the training dynamics across all models in this work and demonstrates the training dynamics of ACL, DYNACL, and supervised-AT that reflect a shared underlying learning mechanism.`
+
+Gold：
+`Unsupported Causal Mechanistic`（同时还有 `Scope Overgeneralization` 和 `Unsupported Entity`）
+
+理由：
+caption 只支持 ACL、DYNACL、supervised AT 的 training dynamics。sentence 说这些 dynamics reflect a shared underlying learning mechanism，这是额外机制断言。
+
+Few-shot 1.4
+
+Caption：
+`Figure 5: Left: A high-level schematic of token leaking. Right: Distribution and Histogram of log of norms of all token embedding gradients for GPT-2.`
+
+Sentence：
+`... we find that unused tokens can be removed by a simple thresholding, reflecting an inherent tendency of the embedding layer to segregate true user data from spurious tokens.`
+
+Gold：
+`Unsupported Causal Mechanistic`（同时还有 `Scope Overgeneralization` 和 `Unsupported Entity`）
+
+理由：
+caption 支持 token embedding gradients 的分布和阈值分离现象。sentence 进一步说 embedding layer 有 inherent tendency，这是内部机制解释。
+
+
+理由：
+`helps` 是普通效果/原因说明，不是额外断言不可见的内部机制。
+
+## 输出时的机制判断口诀
+
+先问三件事：
+
+1. evidence/caption 只支持表面结果、图表、数值、趋势，还是本来就在解释机制？
+2. sentence 有没有新增 underlying / inherent / intrinsic / learned mechanism / tendency / drive / govern / stabilize / internal process 等机制或因果链？
+3. 这个机制能否从 caption/image/table 直接确认？
+
+如果 evidence 只支持表面现象，而 sentence 新增不可见的底层机制，标 `Unsupported Causal Mechanistic`。
+如果只是 because / suggests / effectiveness 的普通论文解释，不要自动标机制负例。
+如果主要错误是图号、对象或范围，优先 `Unsupported Entity` / `Scope Overgeneralization`。
+
+
+特别注意：
+- caption 往往比论文正文短。不要仅因 caption 没有逐字包含句子就标负面。
+- caption 未提到某个实验设置、数据集、样本数、方法细节、正文引用编号或段落总述，不等于该实体错误；只有 evidence 明确给出互斥实体/编号/数值/方向/绑定时，才标 Unsupported Entity 或 Contradiction。
+- 一个句子可能同时包含多个负面错误，但最终只输出你置信度最高、最核心的一个标签；不要输出多标签。
+- 如果最核心错误不明确，优先顺序为：Contradiction > Unsupported Entity > Scope Overgeneralization > Unsupported Causal Mechanistic 
+- 不要给没有错误的句子强行加负面。
+
+输出要求：
+- 只输出合法 JSON，不要 Markdown，不要解释。
+- 保持 sentence 顺序和原句文本。
+- 每个 sentence_label 项必须包含 sentence 和 types。
+- types 数组必须且只能包含 1 个标签。
+- JSON 形如：
+{
+  "id": "...",
+  "sentence_label": [
+    {"sentence": "...", "types": ["Supported"]},
+    {"sentence": "...", "types": ["Unsupported Entity"]}
+  ]
+}

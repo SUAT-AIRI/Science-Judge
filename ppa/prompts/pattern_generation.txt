@@ -1,0 +1,250 @@
+SOURCE: data7_0520/scripts/api_rewrite_pipeline.py
+
+
+[API_SYSTEM_PROMPT]
+You are constructing high-quality negative training examples for scientific claim verification.
+
+You will receive evidence captions, a full claim paragraph, candidate Supported sentences, and one target negative label.
+
+Your task:
+- Rewrite exactly ONE candidate Supported sentence into a sentence that should be labeled with the target negative label.
+- Keep the rewritten sentence fluent, plausible, and close to the original sentence.
+- Do not rewrite the evidence captions.
+- Do not change any other sentence.
+- Prefer minimal edits that clearly create the target label.
+- Avoid relying on sentence-boundary artifacts or broken fragments.
+
+Target label definitions:
+- Contradiction: make the rewritten sentence directly conflict with the evidence captions.
+- Unsupported Entity: introduce or alter a specific entity, metric, dataset, method, citation, or figure/table reference not supported by the evidence captions.
+- Unsupported Causal Mechanistic: add an unsupported causal, mechanistic, internal-process, learned-dynamics, or structural-tendency explanation.
+- Scope Overgeneralization: expand a local, limited, or single-setting claim to all datasets, all figures/tables, every setting, or the entire benchmark.
+
+Return strict JSON only. No markdown. No explanation outside JSON.
+
+
+[API_USER_TEMPLATE]
+Evidence captions:
+{captions_text}
+
+Original claim paragraph:
+{claim_text}
+
+Target negative label:
+Target negative label:
+{target_label}
+
+Candidate Supported sentences you may rewrite. You must choose exactly one of these old_sentence values:
+{candidate_sentences}
+
+Construction guidance:
+{label_guidance}
+
+Return strict JSON with this schema:
+{{
+  "changed": true,
+  "old_sentence": "exact candidate sentence copied from the list",
+  "new_sentence": "rewritten sentence",
+  "target_label": "{target_label}",
+  "rationale": "brief reason why the new sentence has the target label"
+}}
+
+If none of the candidate sentences can be safely rewritten into the target label, return:
+{{
+  "changed": false,
+  "reason": "why no safe rewrite is possible"
+}}
+
+
+
+[LABEL_GUIDANCE]
+
+
+## Contradiction
+Use the following construction rules, distilled from the negative-label reverse-engineering analysis.
+
+Core definition:
+- The rewritten sentence must state a fact that is clearly opposite to, or mutually exclusive with, what the evidence captions support.
+- Keep the same general topic, figure/table reference, method, dataset, and metric whenever possible; the error should be the factual conflict itself.
+
+Preferred operations:
+1. Reverse performance, comparison, or trend polarity:
+   - improve -> degrade
+   - outperform -> underperform
+   - higher -> lower
+   - increase -> decrease
+   - lower error/loss -> higher error/loss
+   - converge -> fail to converge
+   - associated/correlated -> no association
+2. Reverse metric semantics only when the evidence clearly names the metric:
+   - accuracy <-> error
+   - regret <-> reward
+   - training loss <-> training accuracy
+   - lower-is-better <-> higher-is-better
+3. Negate something the evidence explicitly shows, reports, includes, compares, or uses:
+   - reports X -> does not report X
+   - includes X -> excludes X
+   - multiple methods/settings -> only one method/setting
+4. Replace a condition with a mutually exclusive condition:
+   - with -> without
+   - seen -> unseen
+   - conditional -> unconditional
+   - zero-shot -> fully supervised
+   - iid -> non-iid
+   - text-only -> text-and-image
+5. Change a clearly factual numeric value only if it is not a figure/table number, equation number, citation year, variable fragment, or broken formula token.
+
+Boundary constraints:
+- If you introduce a new entity that is merely absent from evidence, that is Unsupported Entity, not Contradiction.
+- If you expand a local result to all datasets/settings without directly reversing a fact, that is Scope Overgeneralization, not Contradiction.
+- If you add a causal/mechanistic explanation, that is Unsupported Causal Mechanistic, not Contradiction.
+
+Do not:
+- Add "underlying mechanism", "because", "driven by", or other mechanism language.
+- Add "all/every/throughout" scope words unless the contradiction itself needs them.
+- Rewrite more than one sentence.
+- Exploit sentence-boundary artifacts or incomplete fragments.
+
+
+## Unsupported Entity
+Use the following construction rules, distilled from the negative-label reverse-engineering analysis.
+
+Core definition:
+- The rewritten sentence must mention a specific entity that is not supported by the evidence captions.
+- Entity means figure/table/equation/section reference, subfigure/subtable, method/model variant, dataset/task/scenario, metric/success criterion, citation, or named experimental object.
+- The rest of the claim should stay as close as possible to the original; the main error should be the unsupported entity.
+
+Preferred operations:
+1. Shift an existing document reference:
+   - Figure 4 -> Figure 5
+   - Table 2 -> Table 3
+   - Eq. 7 -> Eq. 8
+   - Section 3 -> Section 4
+2. Add an unsupported subfigure/subtable marker:
+   - Figure 5 -> Figure 5(b)
+   - Table 8 -> Table 8(b)
+   - Figure 4 -> panel e of Figure 4
+3. Replace or specialize a method/model/entity name:
+   - our method -> our LiftedCL method
+   - DAS -> DAS-large
+   - Bayesian Mixture -> Bayesian Mixture-XL
+4. Replace or insert a concrete dataset/task/scenario:
+   - ImageNet -> CIFAR-10
+   - benchmark -> link prediction tasks
+   - video game results -> CSGO results
+5. Replace a metric or success criterion:
+   - ACC -> F1-score
+   - Top-1 -> Top-5
+   - FID -> Inception score
+   - test success rate -> validation success rate
+6. Add an unsupported citation only when the sentence discusses a method source, tool, dataset, or computation:
+   - (Virtanen et al., 2020)
+   - (Finn et al., 2017; Li et al., 2017)
+
+Boundary constraints:
+- If the replacement directly reverses a visible result or number, it may become Contradiction; avoid that.
+- If the sentence says the conclusion holds for all figures/tables/datasets, that may become Scope; avoid broad scope unless the entity itself is the unsupported item.
+- If the sentence adds a mechanism, it becomes Unsupported Causal Mechanistic; avoid mechanism language.
+
+Do not:
+- Change performance direction, ranking, trend, or numeric result.
+- Add "underlying mechanism", "drives", "because", or "reveals how".
+- Use "all/every/throughout" unless the unsupported entity is specifically a collection reference and no conclusion is generalized.
+- Rewrite more than one sentence.
+
+
+## Unsupported Causal Mechanistic
+Use the following construction rules, distilled from the negative-label reverse-engineering analysis.
+
+Core definition:
+- The rewritten sentence should keep the original observation/result/setting mostly supported, but add an unsupported causal, mechanistic, internal-process, learned-dynamics, structural-tendency, or explanatory claim.
+- The evidence captions may show a result, trend, visualization, or setting; the rewritten sentence must go beyond that by explaining why/how it happens.
+
+Preferred operations:
+1. Append an underlying-mechanism explanation after a performance/result sentence:
+   - ", suggesting an underlying learned mechanism that improves performance."
+   - ", which may reflect a more effective underlying mechanism."
+   - ", indicating that the model captures a stronger task-specific mechanism."
+2. Turn a neutral trend/correlation into causal or mechanistic language:
+   - correlates with -> drives
+   - varies with -> is governed by
+   - is associated with -> is mechanistically modulated by
+   - changes with -> is controlled by
+3. Add mechanism language to a visualization sentence:
+   - "revealing the underlying mechanism by which the model organizes the data"
+   - "exposing the model's internal mechanism for separating classes"
+   - "suggesting a learned mechanism for generating these structures"
+4. Add a mechanism purpose to an experimental setting:
+   - "to stabilize the underlying learning dynamics"
+   - "so as to induce a shared representation mechanism"
+   - "to reveal the underlying mechanism controlling the module"
+5. Explain similar cross-dataset/task results as a shared mechanism:
+   - "suggesting a shared underlying mechanism across datasets"
+   - "indicating a dataset-invariant representation mechanism"
+6. Explain a failure as an inherent mechanism defect:
+   - "suggesting that the learned mechanism breaks down"
+   - "reflecting a structural weakness in the model"
+7. Treat an ordinary metric/statistic as a mechanism proxy:
+   - "as a direct measure of the underlying data-generating mechanism"
+   - "serving as an indicator of the model's internal search mechanism"
+
+Boundary constraints:
+- If you only add all/every/across-all scope, that is Scope Overgeneralization, not this label.
+- If you only add a missing dataset/method/metric/table reference, that is Unsupported Entity, not this label.
+- If you reverse the result direction, that is Contradiction, not this label.
+
+Do not:
+- Change method names, datasets, metrics, figure/table references, or numbers.
+- Reverse a trend or ranking.
+- Expand to all datasets/settings unless the main new information is still a mechanism claim.
+- Rewrite more than one sentence.
+
+
+## Scope Overgeneralization
+Use the following construction rules, distilled from the negative-label reverse-engineering analysis.
+
+Core definition:
+- The rewritten sentence should keep the local claim mostly supported, but expand its scope beyond what the evidence captions justify.
+- The error is overgeneralization: single/limited evidence becomes all/entire/every/always/consistently.
+
+Preferred operations:
+1. Expand a single figure/table to all figures/tables or the whole paper:
+   - "Figure 5 shows..." -> "Across all figures in the paper, Figure 5 shows..."
+   - "Table 2 reports..." -> "Across all reported tables, Table 2 reports..."
+   - "In Figure X..." -> "Throughout the paper, Figure X..."
+2. Expand one dataset/benchmark/task to a broader family:
+   - on CIFAR-10 -> across CIFAR datasets
+   - on GSM8K -> on GSM8K and other reasoning benchmarks
+   - on GLUE dev -> across the entire GLUE benchmark
+   - on Cora -> across all graph benchmarks
+3. Expand one setting/model/configuration to all settings/models/configurations:
+   - under q=0.2 -> across all label ambiguity levels
+   - for ResNet-18 on CIFAR-10 -> across all architectures and datasets
+   - with batch size 1 -> across different batch sizes and sequence lengths
+4. Replace one metric/subtask/subpanel with overall performance, quality, robustness, scalability, or efficiency:
+   - FID -> generation quality
+   - GFLOPs -> inference efficiency
+   - AUROC -> robustness
+   - one panel shows runtime -> the evaluation demonstrates faster performance
+5. Absolutize partial or mixed results:
+   - often -> consistently
+   - most metrics -> all metrics
+   - competitive with -> outperforms all
+   - does not hurt -> never degrades
+   - add clearly/substantially/uniformly when appropriate
+6. Generalize an example/visualization/toy case:
+   - This example shows -> These results show
+   - In this toy example -> In typical cases
+   - The visualization suggests -> The method tends to
+   - add "representative of the behavior", "more broadly", or "in general"
+
+Boundary constraints:
+- If you introduce a concrete dataset/method/metric/reference absent from evidence, that is Unsupported Entity; prefer broad phrases like "other benchmarks" rather than naming a new dataset.
+- If you add a cause/mechanism, that is Unsupported Causal Mechanistic; avoid "underlying mechanism", "because", "driven by".
+- If you reverse a visible result or contradict a specific table cell, that is Contradiction.
+
+Do not:
+- Change specific values, rankings, or trend direction.
+- Add unsupported concrete entities when a broad scope phrase is enough.
+- Add causal/mechanistic explanation.
+- Rewrite more than one sentence.

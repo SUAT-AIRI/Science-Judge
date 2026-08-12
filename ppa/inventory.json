@@ -1,0 +1,160 @@
+{
+  "patterns": {
+    "Contradiction": [
+      {
+        "name": "numeric_parameter_value_change",
+        "operator": "comparison_direction_reversal",
+        "description": "Alter one evidence-grounded numeric result, count, parameter, or training value so that it conflicts with the evidence.",
+        "applicability": "The source sentence and evidence must expose an unambiguous factual value; figure, table, equation, citation, and year identifiers are excluded."
+      },
+      {
+        "name": "performance_direction_reversal",
+        "operator": "comparison_direction_reversal",
+        "description": "Reverse one performance comparison, such as outperform to underperform or improve to degrade.",
+        "applicability": "The compared systems, metric, and direction must be explicit while all entities remain unchanged."
+      },
+      {
+        "name": "trend_direction_reversal",
+        "operator": "comparison_direction_reversal",
+        "description": "Reverse one increasing, decreasing, positive, negative, convergent, or divergent trend.",
+        "applicability": "The evidence must clearly establish the original trend direction."
+      },
+      {
+        "name": "condition_presence_reversal",
+        "operator": "comparison_direction_reversal",
+        "description": "Replace one condition with its mutually exclusive state, such as with versus without or seen versus unseen.",
+        "applicability": "The condition must be explicitly grounded and the replacement must not introduce a new entity."
+      },
+      {
+        "name": "metric_preference_direction_reversal",
+        "operator": "comparison_direction_reversal",
+        "description": "Reverse the preference or evaluation direction associated with a named metric.",
+        "applicability": "The metric and its higher-is-better or lower-is-better semantics must be clear from the evidence."
+      },
+      {
+        "name": "training_protocol_reversal",
+        "operator": "comparison_direction_reversal",
+        "description": "Replace one explicitly reported training protocol with a mutually incompatible protocol.",
+        "applicability": "Both the protocol slot and the supported original setting must be identifiable without changing the task or model entity."
+      }
+    ],
+    "Scope Overgeneralization": [
+      {
+        "name": "single_dataset_to_benchmark_family",
+        "operator": "scope_broadening",
+        "description": "Expand a result from one dataset or a limited subset to a benchmark family or all datasets.",
+        "applicability": "The original sentence must contain a clear dataset-level restriction that can be broadened without naming an unsupported concrete dataset."
+      },
+      {
+        "name": "local_setting_to_all_settings",
+        "operator": "scope_broadening",
+        "description": "Expand a result from one model, configuration, group, condition, or setting to all settings.",
+        "applicability": "The local setting must be explicit and the scientific proposition must otherwise remain unchanged."
+      },
+      {
+        "name": "single_metric_to_overall_performance",
+        "operator": "scope_broadening",
+        "description": "Promote evidence about one metric, subtask, or panel to a conclusion about overall performance or quality.",
+        "applicability": "The evidence must support only the local metric or component, not the broader aggregate conclusion."
+      },
+      {
+        "name": "single_figure_or_table_to_global_figures",
+        "operator": "scope_broadening",
+        "description": "Expand a statement tied to one figure or table to multiple figures, all tables, or the whole paper.",
+        "applicability": "The original evidence anchor must be singular or otherwise locally bounded."
+      },
+      {
+        "name": "partial_result_to_consistent_result",
+        "operator": "scope_broadening",
+        "description": "Replace partial, mixed, or qualified evidence with an all, always, uniformly, or consistently conclusion.",
+        "applicability": "The edit must strengthen coverage or consistency without reversing a local result."
+      }
+    ],
+    "Unsupported Entity": [
+      {
+        "name": "document_reference_shift",
+        "operator": "citation_entity_swap",
+        "description": "Replace one figure, table, equation, section, appendix, or supplementary reference with a different evidence anchor.",
+        "applicability": "The proposition remains fixed and only the document-reference identity changes."
+      },
+      {
+        "name": "unsupported_subfigure_or_subtable",
+        "operator": "citation_entity_swap",
+        "description": "Add or replace a panel, subfigure, or subtable marker that is not supported by the evidence.",
+        "applicability": "The parent figure or table remains recognizable and no result direction is altered."
+      },
+      {
+        "name": "wrong_figure_content_binding",
+        "operator": "neighbor_context_misbind",
+        "description": "Bind otherwise plausible content to the wrong nearby figure, table, panel, or evidence object.",
+        "applicability": "A same-type neighboring anchor is available and the scientific proposition itself is not reversed."
+      },
+      {
+        "name": "unsupported_dataset_task_or_setting",
+        "operator": "neighbor_context_misbind",
+        "description": "Insert or substitute an unsupported dataset, task, experimental scenario, data split, method, or model variant.",
+        "applicability": "Exactly one named entity slot changes while scope, polarity, and causal content stay fixed."
+      },
+      {
+        "name": "unsupported_metric_or_success_criterion",
+        "operator": "neighbor_context_misbind",
+        "description": "Replace or add an unsupported metric, measure, success criterion, or evaluation setting.",
+        "applicability": "The replacement changes entity identity rather than the direction of an evidence-supported numeric result."
+      }
+    ],
+    "Unsupported Causal Mechanistic": [
+      {
+        "name": "performance_result_to_mechanism",
+        "operator": "appended_mechanism_clause",
+        "description": "Add an unsupported mechanism to explain an observed performance or ablation result.",
+        "applicability": "The original result remains intact and the evidence does not establish why it occurs."
+      },
+      {
+        "name": "trend_to_causal_driver",
+        "operator": "appended_mechanism_clause",
+        "description": "Upgrade an empirical trend, association, or correlation into a causal driver or governing process.",
+        "applicability": "The evidence supports association or variation but not the proposed causal relation."
+      },
+      {
+        "name": "visualization_to_internal_mechanism",
+        "operator": "appended_mechanism_clause",
+        "description": "Interpret a visualization, embedding, attention map, or qualitative pattern as revealing an internal mechanism.",
+        "applicability": "The evidence visualizes an outcome or structure without directly demonstrating the claimed internal process."
+      },
+      {
+        "name": "statistic_to_mechanism_proxy",
+        "operator": "appended_mechanism_clause",
+        "description": "Present an ordinary metric or statistic as a direct proxy for an underlying mechanism.",
+        "applicability": "The evidence reports the measure but does not validate it as a mechanistic indicator."
+      },
+      {
+        "name": "math_property_to_active_mechanism",
+        "operator": "appended_mechanism_clause",
+        "description": "Recast a mathematical, geometric, or structural property as an active causal mechanism or inherent tendency.",
+        "applicability": "The property is supported, but the active mechanistic interpretation is not."
+      }
+    ]
+  },
+  "operators": {
+    "citation_entity_swap": {
+      "label": "Unsupported Entity",
+      "description": "Replace a concrete evidence anchor while preserving the proposition."
+    },
+    "neighbor_context_misbind": {
+      "label": "Unsupported Entity",
+      "description": "Bind a result to a different nearby entity, context, metric, or setting."
+    },
+    "comparison_direction_reversal": {
+      "label": "Contradiction",
+      "description": "Reverse an evidence-supported direction, polarity, preference, or condition."
+    },
+    "scope_broadening": {
+      "label": "Scope Overgeneralization",
+      "description": "Expand a local result to broader datasets, settings, metrics, or evidence regions."
+    },
+    "appended_mechanism_clause": {
+      "label": "Unsupported Causal Mechanistic",
+      "description": "Add a causal or mechanistic interpretation not established by the evidence."
+    }
+  }
+}

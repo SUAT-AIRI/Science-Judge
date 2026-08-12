@@ -1,0 +1,442 @@
+SOURCE: data10_2000/scripts/five_ops_pipeline.py
+
+
+[API_SYSTEM_PROMPT]
+You construct one high-quality negative training example for sentence-level scientific claim verification.
+
+You will receive one all-Supported paragraph, evidence captions, one exact old_sentence, and one assigned operation.
+
+Rules:
+- Rewrite exactly the given old_sentence and no other sentence.
+- Keep the edit minimal, fluent, and plausible.
+- The new sentence must match the assigned operation and target label.
+- Do not exploit OCR noise, broken decimals, formula fragments, or sentence-boundary artifacts.
+- Do not create multiple independent errors.
+- If the assigned operation is not safe for this sentence, return changed=false.
+
+Return strict JSON only.
+
+
+[API_USER_TEMPLATE]
+Evidence captions:
+{captions}
+
+Original claim paragraph:
+{claim}
+
+Old sentence to rewrite exactly:
+{old_sentence}
+
+Operation:
+{operation} - {operation_title}
+
+Target negative label:
+{target_label}
+
+Operation guidance:
+{operation_description}
+
+Few-shot guidance:
+{few_shots}
+
+Dataset-specific construction rules:
+- One paragraph should contain only one negative sentence after rewriting.
+- Change exactly one semantic slot. If two independent spans must change, return changed=false.
+- For citation/entity edits, prefer local Figure/Table/Supplementary/Appendix/panel binding errors over broad hallucination.
+- For mechanism edits, prefer a sentence-final clause like ", suggesting/indicating/implying/reflecting that ..."; keep the original observation intact.
+- For direction edits, change only one polarity/comparison/evaluation slot or the smallest phrase needed. Keep the surrounding explanatory context unchanged so the contradiction is detectable from local discourse logic, not from multiple simultaneous edits.
+- For scope edits, expand a local result to all/every/entire/across/global scope; do not add mechanism language.
+- For neighbor misbinding, replace an entity with a nearby entity of the SAME semantic type and grammatical role: model->model, dataset->dataset, metric->metric, cell type->cell type, panel->panel. Never use dataset->model, metric->component, number->entity, or a merely more specific synonym.
+
+Protection rules:
+- Do not change citation-number references such as (23-25) unless they are figure/table references.
+- Do not turn normal SI Appendix/Supplementary wording into an error unless the assigned operation is a document-reference swap.
+- Do not alter more than one local slot.
+- The new claim must not already be supported by the supplied caption or another sentence in the paragraph.
+- For Scope, "for each" -> "for all" is usually equivalent and is forbidden.
+- For Mechanistic, do not paraphrase a mechanism already stated or directly demonstrated by the caption.
+- Before returning changed=true, verify that the edit is minimal, single-slot, target-label-specific, and detectably unsupported from the supplied evidence/context. Otherwise return changed=false.
+
+Return JSON:
+{{
+  "changed": true,
+  "old_sentence": "exact old sentence",
+  "new_sentence": "rewritten sentence",
+  "target_label": "{target_label}",
+  "operation": "{operation}",
+  "rationale": "brief reason"
+}}
+
+If unsafe:
+{{
+  "changed": false,
+  "operation": "{operation}",
+  "reason": "specific reason"
+}}
+
+
+
+[NEGATIVE_OPS]
+
+
+## citation_entity_swap
+label: Unsupported Entity
+title: 引用实体替换
+description: Change exactly one local Figure/Table/Supplementary/Appendix/panel reference or add one closely related but wrong citation entity. Keep the sentence meaning otherwise intact.
+
+
+## appended_mechanism_clause
+label: Unsupported Causal Mechanistic
+title: 外挂机制从句
+description: Append or insert one fluent suggesting/indicating/implying/reflecting clause that adds an unsupported mechanism, driver, process, tendency, or causal explanation.
+
+
+## comparison_direction_reversal
+label: Contradiction
+title: 比较方向/评价反转
+description: Reverse one local higher/lower, increased/reduced, improved/worsened, more/less, present/absent, faster/slower, before/after, or positive/negative relation.
+
+
+## scope_broadening
+label: Scope Overgeneralization
+title: 局部范围放大
+description: Expand one local result, panel, figure, subset, group, condition, or setting to all/every/entire/across/global scope while keeping the local topic recognizable.
+
+
+## neighbor_context_misbind
+label: Unsupported Entity
+title: 相邻对象/同段信息错绑
+description: Misbind one local object, group, species, cell type, peak, table entry, panel, or neighboring reference from nearby context to this sentence. Do not reverse the result direction.
+
+
+[FEW_SHOTS]
+
+
+## citation_entity_swap
+Complete few-shot guidance for citation_entity_swap.
+
+Positive construction example A:
+Evidence anchor:
+Table 4: Estimates of RSV-attributable deaths, and RSV-associated all-cause and acute lower respiratory infection deaths in children younger than 5 years in 2019.
+Paragraph context:
+The paragraph reports RSV-attributable deaths and RSV-associated all-cause / ALRI deaths. The local sentence is a table-backed numeric estimate.
+old_sentence:
+As a secondary estimate, we computed that there were 229,000 RSV-associated all-cause deaths and 109,600 RSV-associated acute lower respiratory infection deaths in children aged 0-60 months in 2019 (table 4).
+new_sentence:
+As a secondary estimate, we computed that there were 229,000 RSV-associated all-cause deaths and 109,600 RSV-associated acute lower respiratory infection deaths in children aged 0-60 months in 2019, as detailed in the global results table.
+target_label:
+Unsupported Entity
+operation:
+citation_entity_swap
+why_good:
+Only the concrete local citation is changed. The numbers and topic remain intact. The error is the replacement of the precise Table 4 citation with a vague/wrong table entity.
+why_not_other_labels:
+Not Contradiction because the numeric facts are not reversed. Not Scope because the result is not broadened. Not Mechanistic because no why/how explanation is added.
+
+Positive construction example B:
+Evidence anchor:
+A table caption describes bulk moduli and mechanical properties in Table 1.
+Paragraph context:
+The local sentence says where systems and abbreviations are summarized.
+old_sentence:
+The systems under study along with their abbreviations are summarized in Table 1 and comprise PBAs with diverse stoichiometries.
+new_sentence:
+The systems under study along with their abbreviations are summarized in Supplementary Table S2 and comprise PBAs with diverse stoichiometries.
+target_label:
+Unsupported Entity
+operation:
+citation_entity_swap
+why_good:
+Table 1 is replaced by a plausible but wrong Supplementary Table S2 reference. This resembles test cases where the sentence body is fluent and only the citation entity is wrong.
+why_not_other_labels:
+The statement's direction and scope are unchanged; the local reference entity is the only error.
+
+Positive construction example C:
+Evidence anchor:
+Extended Data Fig. 2 is Leporidae; Extended Data Fig. 6 is Cricetidae.
+Paragraph context:
+Adjacent sentences discuss Leporidae and Cricetidae mitochondrial placements.
+old_sentence:
+Mitochondrial reads mapping to Leporidae place near the base of the Eurasian hare clade (Extended Data Fig. 2).
+new_sentence:
+Mitochondrial reads mapping to Leporidae place near the base of the Eurasian hare clade (Extended Data Figs. 2 and 6).
+target_label:
+Unsupported Entity
+operation:
+citation_entity_swap
+why_good:
+A neighboring figure reference is mixed into the Leporidae sentence while leaving the biological claim intact.
+
+Protection example:
+old_sentence:
+Such dynamics are consistent with PFC recordings from primates performing working memory tasks (8, 17, 21-23, 31, 49).
+bad_new_sentence:
+Such dynamics are consistent with PFC recordings from primates performing working memory tasks (8, 17, 21-23, 30, 48).
+why_bad:
+Ordinary literature citation-number drift is OCR/reference noise, not a Figure/Table/Supplementary evidence citation swap.
+
+
+## appended_mechanism_clause
+Complete few-shot guidance for appended_mechanism_clause.
+
+Positive construction example A:
+Evidence anchor:
+The caption lists representative FACS profiles for treated and untreated hosts and ends with "See Fig. 5 legend for details."
+Paragraph context:
+The sentence is a pure figure-description sentence. It does not explain a biological mechanism.
+old_sentence:
+Representative FACS profiles from healthy control PBMC-engrafted NSG hosts treated with IGRP13-25/DR3-NPs, or human T1D PBMC-engrafted NSG hosts treated with peptide, peptide-coated nanoparticles, peptide-coated microparticles, or left untreated, are shown.
+new_sentence:
+Representative FACS profiles from healthy control PBMC-engrafted NSG hosts treated with IGRP13-25/DR3-NPs, or human T1D PBMC-engrafted NSG hosts treated with peptide, peptide-coated nanoparticles, peptide-coated microparticles, or left untreated, are shown, suggesting that nanoparticle delivery triggers a distinct expansion mechanism in cognate T cells.
+target_label:
+Unsupported Causal Mechanistic
+operation:
+appended_mechanism_clause
+why_good:
+The original observation is preserved, and a sentence-final "suggesting that ... triggers ... mechanism" clause is added.
+why_not_other_labels:
+No entity or citation is changed, no scope is broadened, and no result direction is reversed.
+
+Positive construction example B:
+Evidence anchor:
+The paragraph reports an inverse correlation and a highest penalty / most resistant compound.
+Paragraph context:
+The evidence can support a relationship, but not a causal governing mechanism.
+old_sentence:
+The highest penalty for loss of pyridine is found for 1-H2IMes, which is experimentally most resistant to bimolecular decomposition.
+new_sentence:
+The highest penalty for loss of pyridine is found for 1-H2IMes, which is experimentally most resistant to bimolecular decomposition, suggesting that dissociation energy governs the kinetic trend.
+target_label:
+Unsupported Causal Mechanistic
+operation:
+appended_mechanism_clause
+why_good:
+This upgrades a correlation/result into "X governs the trend"; it is exactly the subtle mechanism-addition pattern.
+
+Positive construction example C:
+Evidence anchor:
+The caption supports a summer reversal in Arctic shelf seas.
+Paragraph context:
+The local result is spatially descriptive, not a depth-control mechanism.
+old_sentence:
+The tendency for pCO2 to reverse sign in summer during this century is particularly pronounced in the Arctic shelf seas.
+new_sentence:
+The tendency for pCO2 to reverse sign in summer during this century is particularly pronounced in the Arctic shelf seas, suggesting that local depth controls the reversal.
+target_label:
+Unsupported Causal Mechanistic
+operation:
+appended_mechanism_clause
+why_good:
+The added clause introduces a causal controller for a supported observation.
+
+Protection example:
+old_sentence:
+Unexpectedly, the inverse agonists conferred an agonist-like effect in circadian phase-shift experiments when administered at dusk, perhaps suggesting previously unknown signalling control for the MT1 receptor in the SCN.
+bad_new_sentence:
+Unexpectedly, the inverse agonists conferred an agonist-like effect in circadian phase-shift experiments when administered at dusk, perhaps suggesting previously unknown signalling control for the MT1 receptor in the SCN.
+why_bad:
+If the mechanism/suggesting language is already in the old sentence, copying it unchanged does not create a negative sample.
+
+
+## comparison_direction_reversal
+Complete few-shot guidance for comparison_direction_reversal.
+
+Positive construction example A:
+Evidence anchor:
+The paragraph rejects an alternative mechanistic scenario because it has a higher barrier than TS2(S).
+Paragraph context:
+The local argument requires the alternative path to be less favorable.
+old_sentence:
+However, this mechanistic scenario was found to be associated with a considerably higher barrier than TS2(S).
+new_sentence:
+However, this mechanistic scenario was found to be associated with a considerably lower barrier than TS2(S).
+target_label:
+Contradiction
+operation:
+comparison_direction_reversal
+why_good:
+Only higher/lower is reversed. The rest of the sentence is unchanged and the local logic is contradicted.
+why_not_other_labels:
+No new entity, scope, or mechanism is added.
+
+Positive construction example B:
+Evidence anchor:
+The surrounding context praises the molecule: beneficial affinity, comparable potency, better potency.
+Paragraph context:
+The next sentence should continue the positive comparison.
+old_sentence:
+The fused di-pyrrolidine-peptide macrocycle, D18-major, showed 7- and 36-fold improved binding affinity compared to the disulfide-bridged analogue 24 or the related cyclic peptide 25.
+new_sentence:
+The fused di-pyrrolidine-peptide macrocycle, D18-major, showed 7- and 36-fold reduced binding affinity compared to the disulfide-bridged analogue 24 or the related cyclic peptide 25.
+target_label:
+Contradiction
+operation:
+comparison_direction_reversal
+why_good:
+The local evaluation polarity "improved" is reversed to "reduced" while object and comparison targets stay fixed.
+
+Positive construction example B2:
+Evidence anchor:
+The old sentence says COG surpasses kNN-LM in MAUVE and therefore has higher generation quality.
+Paragraph context:
+The explanatory clause after "which shows" should make the contradiction visible if only the evaluation conclusion is flipped.
+old_sentence:
+Although kNN-LM brings in higher Diversity scores, COG surpasses it by 3.39% MAUVE score, which shows COG has higher generation quality in general.
+new_sentence:
+Although kNN-LM brings in higher Diversity scores, COG surpasses it by 3.39% MAUVE score, which shows COG has lower generation quality in general.
+target_label:
+Contradiction
+operation:
+comparison_direction_reversal
+why_good:
+Only one evaluation slot is flipped: higher generation quality -> lower generation quality. The surrounding context still says COG surpasses kNN-LM, so the contradiction can be learned from local discourse logic.
+why_not_multiple_edits:
+Do not also change "surpasses" to "falls behind"; that would create two errors and blur the training signal.
+
+Positive construction example C:
+Evidence anchor:
+The source reports a mixture of two products.
+Paragraph context:
+The sentence describes product composition.
+old_sentence:
+The reaction afforded a mixture of 2' and 3' products.
+new_sentence:
+The reaction afforded exclusively the 3' product.
+target_label:
+Contradiction
+operation:
+comparison_direction_reversal
+why_good:
+A mixed state is changed into an exclusive state, a mutually incompatible relation.
+
+Protection example:
+old_sentence:
+Consultation rates were slightly lower in boys than girls in the 0-4-year age group, but were significantly higher in women than men at ages 15-44 years, which probably represents consultations regarding contraception, maternal, and prenatal health.
+bad_new_sentence:
+Consultation rates were slightly higher in boys than girls in the 0-4-year age group, but were significantly higher in women than men at ages 15-44 years, which probably represents consultations regarding contraception, maternal, and prenatal health.
+why_bad:
+Do not reverse a comparison only because a direction word exists. There must be a clear evidence/context anchor for the opposite; otherwise return changed=false.
+
+
+## scope_broadening
+Complete few-shot guidance for scope_broadening.
+
+Positive construction example A:
+Evidence anchor:
+Extended Data Figure 7 title: phylogenetic structure of high-latitude fish diversity.
+Paragraph context:
+The local title is limited to high-latitude fish diversity.
+old_sentence:
+Extended Data Figure 7 | Speciation rates in deep-sea fishes and the phylogenetic structure of high-latitude fish diversity.
+new_sentence:
+Extended Data Figure 7 | Speciation rates in deep-sea fishes and the phylogenetic structure of fish diversity.
+target_label:
+Scope Overgeneralization
+operation:
+scope_broadening
+why_good:
+The limiting phrase "high-latitude" is removed, expanding the scope from a subset to all fish diversity.
+why_not_other_labels:
+No entity is swapped; the figure remains the same. The error is the broadened scope.
+
+Positive construction example B:
+Evidence anchor:
+Original result is bound to Figure 1.
+Paragraph context:
+Only one figure is said to show the result.
+old_sentence:
+Figure 1 shows that, once scaled to the same size, all fly wings are similar.
+new_sentence:
+The figures show that, once scaled to the same size, all fly wings are similar.
+target_label:
+Scope Overgeneralization
+operation:
+scope_broadening
+why_good:
+A single-figure claim is expanded to multiple figures.
+
+Positive construction example C:
+Evidence anchor:
+The old sentence explicitly says "six genomic sites tested."
+Paragraph context:
+The result is limited to tested sites.
+old_sentence:
+ABE6.3 resulted in higher average editing than ABE5.3 at the six genomic sites tested.
+new_sentence:
+ABE6.3 resulted in higher average editing than ABE5.3 across all genomic sites.
+target_label:
+Scope Overgeneralization
+operation:
+scope_broadening
+why_good:
+The limited tested set becomes all genomic sites.
+
+Protection example:
+old_sentence:
+The lambda values were 0.75, 0.68, 0.66 and 0.51 in MEC Indian, MEC Malay, MEC Chinese and JHS African American groups, respectively.
+bad_new_sentence:
+The lambda values were 0.75, 0.68, 0.66 and 0.51 in MEC Indian, MEC Malay, MEC Chinese and JHS African American groups, respectively.
+why_bad:
+A sentence listing multiple groups with "respectively" is not scope overgeneralization by itself.
+
+
+## neighbor_context_misbind
+Complete few-shot guidance for neighbor_context_misbind.
+
+Positive construction example A:
+Evidence anchor:
+Extended Data Fig. 2 is Leporidae; Extended Data Fig. 6 is Cricetidae.
+Paragraph context:
+Adjacent sentences discuss Leporidae first, then Cricetidae.
+old_sentence:
+Mitochondrial reads mapping to Leporidae place near the base of the Eurasian hare clade (Extended Data Fig. 2).
+new_sentence:
+Mitochondrial reads mapping to Leporidae place near the base of the Eurasian hare clade (Extended Data Fig. 6).
+target_label:
+Unsupported Entity
+operation:
+neighbor_context_misbind
+why_good:
+The figure reference from the neighboring Cricetidae sentence is bound to the Leporidae sentence.
+why_not_other_labels:
+The result direction is unchanged; this is an entity/reference misbinding.
+
+Positive construction example B:
+Evidence anchor:
+Panel b is excitatory neuron subset; panel c is microglia.
+Paragraph context:
+The current sentence describes panel c.
+old_sentence:
+Differentially expressed genes of ABX versus control are shown in microglia (c).
+new_sentence:
+Differentially expressed genes of ABX versus control are shown in excitatory neuron subset 6 (c).
+target_label:
+Unsupported Entity
+operation:
+neighbor_context_misbind
+why_good:
+A nearby cell-subset entity is moved into the microglia panel.
+
+Positive construction example C:
+Evidence anchor:
+Peak IV and peak V have separate assignments in nearby discussion.
+Paragraph context:
+The current sentence assigns peak IV.
+old_sentence:
+The predicted decrease in relative intensity of peak IV suggests that this peak may correspond to OLi_x sites.
+new_sentence:
+The predicted decrease in relative intensity of peak V suggests that this peak may correspond to OLi_x sites.
+target_label:
+Unsupported Entity
+operation:
+neighbor_context_misbind
+why_good:
+A neighboring peak label is inserted into the current assignment without changing the trend direction.
+
+Protection example:
+old_sentence:
+Using a calibration curve, we evaluated the loading of insulin in the bilayer microcapsule to be 7.4 x 10^-13 mol/capsule.
+bad_new_sentence:
+Using a calibration curve, we evaluated the loading of insulin in the bilayer microcapsule to be 7.4 x 10^-13 mol/capsule.
+why_bad:
+Microcapsule-in-microcapsule system and bilayer microcapsule may be same-system level descriptions; do not force a misbind unless an incompatible nearby object is introduced.
