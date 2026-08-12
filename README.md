@@ -159,14 +159,17 @@ conditions. It writes `keep`, `review`, `drop`, and `error` decisions to a
 local report; only `keep` rows enter `accepted.jsonl`. Review rows require
 human inspection and are not silently accepted.
 
-Create a local audit sheet stratified by strategy and target label, annotate
-the three quality fields, and summarize the completed rows:
+To reproduce the reported Scaled Operation audit design, create a local sheet
+stratified by operation, assign each row one of `clearly_valid`,
+`boundary_ambiguous`, or `recommended_removal` in the `decision` column, and
+summarize the completed rows:
 
 ```bash
 python ppa/audit.py sample \
-  --input pattern=path/to/pattern_accepted.jsonl \
-  --input operation=path/to/operation_accepted.jsonl \
-  --per-stratum 20 \
+  --input scaled_operation=path/to/scaled_operation_accepted.jsonl \
+  --stratify-by operation \
+  --per-stratum 40 \
+  --seed 20260612 \
   --output outputs/augmentation_audit.csv
 
 python ppa/audit.py summarize \
@@ -174,8 +177,9 @@ python ppa/audit.py summarize \
   --output outputs/augmentation_audit.json
 ```
 
-The audit is single-author, so the report does not compute inter-annotator
-agreement.
+The three optional yes/no criterion fields can record finer judgments, but the
+paper reports the mutually exclusive `decision` outcomes. The audit is
+single-author, so the report does not compute inter-annotator agreement.
 
 The `--allow-data-upload` flag is mandatory because the configured endpoint
 may receive claims, captions, images, and derived analyses. Check the endpoint

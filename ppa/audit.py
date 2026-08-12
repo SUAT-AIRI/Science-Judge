@@ -29,6 +29,22 @@ BOOLEAN_FIELDS = (
     "non_target_content_preserved",
     "no_additional_error",
 )
+QUALITY_OUTCOMES = (
+    "clearly_valid",
+    "boundary_ambiguous",
+    "recommended_removal",
+)
+DECISION_ALIASES = {
+    "clearly_valid": "clearly_valid",
+    "clearly valid": "clearly_valid",
+    "valid": "clearly_valid",
+    "boundary_ambiguous": "boundary_ambiguous",
+    "boundary ambiguous": "boundary_ambiguous",
+    "ambiguous": "boundary_ambiguous",
+    "recommended_removal": "recommended_removal",
+    "recommended removal": "recommended_removal",
+    "remove": "recommended_removal",
+}
 
 
 class AuditError(ValueError):
@@ -99,7 +115,12 @@ def run_sample(args: argparse.Namespace) -> None:
             if identifier in seen_ids:
                 continue
             seen_ids.add(identifier)
-            strata[(strategy, target_label)].append(
+            stratum_value = metadata.get(args.stratify_by)
+            if not isinstance(stratum_value, str) or not stratum_value:
+                raise AuditError(
+                    f"Missing {args.stratify_by!r} audit metadata in {path}."
+                )
+            strata[(strategy, stratum_value)].append(
                 {
                     "audit_id": identifier,
                     "strategy": strategy,
@@ -147,6 +168,17 @@ def percentage(successes: int, total: int) -> float | None:
     return successes / total if total else None
 
 
+def parse_decision(value: str, context: str) -> str | None:
+    normalized = value.strip().lower().replace("-", "_")
+    if not normalized:
+        return None
+    outcome = DECISION_ALIASES.get(normalized)
+    if outcome is None:
+        choices = ", ".join(QUALITY_OUTCOMES)
+        raise AuditError(f"{context} must be one of: {choices}.")
+    return outcome
+
+
 def run_summarize(args: argparse.Namespace) -> None:
     with args.input.open("r", encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source)
@@ -156,22 +188,27 @@ def run_summarize(args: argparse.Namespace) -> None:
     if not rows:
         raise AuditError("Audit CSV contains no rows.")
 
-    complete = []
-    incomplete = 0
+    criterion_complete = []
+    outcome_rows = []
     for row_number, row in enumerate(rows, start=2):
         values = {
             field: parse_boolean(row[field], f"row {row_number} {field}")
             for field in BOOLEAN_FIELDS
         }
-        if any(value is None for value in values.values()):
-            incomplete += 1
-            continue
-        complete.append((row, values))
+        if all(value is not None for value in values.values()):
+            criterion_complete.append((row, values))
+        elif any(value is not None for value in values.values()):
+            raise AuditError(
+                f"row {row_number} must fill all three optional criterion fields or none."
+            )
+        outcome = parse_decision(row["decision"], f"row {row_number} decision")
+        if outcome is not None:
+            outcome_rows.append((row, outcome))
 
-    totals = len(complete)
+    totals = len(criterion_complete)
     criteria = {
         field: {
-            "passed": sum(bool(values[field]) for _, values in complete),
+            "passed": sum(bool(values[field]) for _, values in criterion_complete),
             "audited": totals,
         }
         for field in BOOLEAN_FIELDS
@@ -179,29 +216,43 @@ def run_summarize(args: argparse.Namespace) -> None:
     for value in criteria.values():
         value["rate"] = percentage(value["passed"], value["audited"])
 
-    all_three = sum(all(values.values()) for _, values in complete)
+    all_three = sum(all(values.values()) for _, values in criterion_complete)
     by_stratum: dict[str, Counter] = defaultdict(Counter)
-    for row, values in complete:
+    for row, values in criterion_complete:
         key = f"{row['strategy']} / {row['target_label']}"
         by_stratum[key]["audited"] += 1
         by_stratum[key]["all_three"] += int(all(values.values()))
 
+    outcome_counts = Counter(outcome for _, outcome in outcome_rows)
+    outcomes_by_operation: dict[str, Counter] = defaultdict(Counter)
+    for row, outcome in outcome_rows:
+        operation = row["operation"].strip() or "unspecified"
+        outcomes_by_operation[operation][outcome] += 1
+
     report = {
         "rows": len(rows),
-        "complete_rows": totals,
-        "incomplete_rows": incomplete,
+        "quality_outcome_rows": len(outcome_rows),
+        "quality_outcomes": {
+            outcome: {
+                "count": outcome_counts[outcome],
+                "rate": percentage(outcome_counts[outcome], len(outcome_rows)),
+            }
+            for outcome in QUALITY_OUTCOMES
+        },
+        "quality_outcomes_by_operation": {
+            operation: {
+                outcome: counts[outcome] for outcome in QUALITY_OUTCOMES
+            }
+            for operation, counts in sorted(outcomes_by_operation.items())
+        },
+        "criterion_complete_rows": totals,
+        "criterion_incomplete_rows": len(rows) - totals,
         "criteria": criteria,
         "all_three": {
             "passed": all_three,
             "audited": totals,
             "rate": percentage(all_three, totals),
         },
-        "decision_counts": dict(
-            Counter(
-                row["decision"].strip().lower() or "unspecified"
-                for row, _ in complete
-            )
-        ),
         "all_three_by_stratum": {
             key: {
                 "passed": counts["all_three"],
@@ -231,6 +282,11 @@ def parse_args() -> argparse.Namespace:
         "--input", action="append", required=True, metavar="STRATEGY=PATH"
     )
     sample.add_argument("--per-stratum", type=int, required=True)
+    sample.add_argument(
+        "--stratify-by",
+        choices=("target_label", "operation", "pattern"),
+        default="target_label",
+    )
     sample.add_argument("--seed", type=int, default=42)
     sample.add_argument("--output", type=Path, required=True)
 
