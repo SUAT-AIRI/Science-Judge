@@ -12,7 +12,7 @@ Inference.
 
 ## News
 
-- **[NLPCC 2026]:** ScienceJudge ranked 1st on the official Track~1
+- **[NLPCC 2026]:** ScienceJudge ranked 1st on the official Track 1
   leaderboard.
 
 ## Method
@@ -136,13 +136,14 @@ use each dataset according to its original terms and licenses.
 ## Citation
 
 ```bibtex
-@inproceedings{sciencejudge2026,
-  title     = {ScienceJudge: Pattern Perturbation Augmentation for
-               Sentence-Level Scientific Claim Verification},
-  booktitle = {Proceedings of the NLPCC 2026 Shared Task 10},
-  year      = {2026}
+@misc{cai2026sciencejudge,
+  author       = {Chuhai Cai and Xin Chen and Min Yang and Feng Jiang},
+  title        = {ScienceJudge: Pattern Perturbation Augmentation for
+                  Sentence-Level Scientific Claim Verification},
+  year         = {2026},
+  howpublished = {NLPCC 2026 Shared Task 10, Track 1}
 }
 ```
 
-The bibliographic record can be updated when the official proceedings
-metadata become available.
+The entry can be updated with the official proceedings metadata when it
+becomes available.
