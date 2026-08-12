@@ -1,0 +1,33 @@
+{
+  "predictors": {
+    "base": "base.jsonl",
+    "pattern": "pattern.jsonl",
+    "operation": "operation.jsonl",
+    "scaled_operation": "scaled_operation.jsonl",
+    "domain": "domain.jsonl",
+    "boundary": "boundary.jsonl",
+    "criteria": "criteria.jsonl"
+  },
+  "class_weights": {
+    "Supported": 0.8,
+    "Unsupported Entity": 1.0,
+    "Scope Overgeneralization": 1.2,
+    "Contradiction": 1.0,
+    "Unsupported Causal Mechanistic": 2.0
+  },
+  "tie_order": [
+    "Contradiction",
+    "Unsupported Causal Mechanistic",
+    "Unsupported Entity",
+    "Scope Overgeneralization",
+    "Supported"
+  ],
+  "search_space": {
+    "Supported": [0.7, 0.8, 0.9, 1.0],
+    "Unsupported Entity": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
+    "Scope Overgeneralization": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
+    "Contradiction": [1.0, 1.25, 1.5, 1.75, 2.0, 2.25],
+    "Unsupported Causal Mechanistic": [1.0, 1.2, 1.4, 1.6, 1.8, 2.0]
+  },
+  "objective": "mean_macro_f1_pem"
+}
