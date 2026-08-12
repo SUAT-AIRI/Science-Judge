@@ -1,7 +1,22 @@
 {
-  "base": {"num_train_epochs": 5.0},
-  "pattern": {"num_train_epochs": 5.0},
-  "operation": {"num_train_epochs": 5.0},
-  "scaled_operation": {"num_train_epochs": 2.0},
-  "domain": {"num_train_epochs": 5.0}
+  "base": {
+    "dataset": "sciencejudge_base_vl",
+    "file_name": "base_train.jsonl"
+  },
+  "pattern": {
+    "dataset": "sciencejudge_pattern_vl",
+    "file_name": "pattern_train.jsonl"
+  },
+  "operation": {
+    "dataset": "sciencejudge_operation_vl",
+    "file_name": "operation_train.jsonl"
+  },
+  "scaled_operation": {
+    "dataset": "sciencejudge_scaled_operation_vl",
+    "file_name": "scaled_operation_train.jsonl"
+  },
+  "domain": {
+    "dataset": "sciencejudge_domain_vl",
+    "file_name": "domain_train.jsonl"
+  }
 }

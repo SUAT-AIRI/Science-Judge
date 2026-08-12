@@ -46,12 +46,13 @@ sciencejudge/
 |-- api_predict.py                # Two instruction-guided LLM predictors
 |-- ensemble.py                   # Equal model votes and class multipliers
 |-- statistics.py                 # Paired paragraph-level stability analysis
+|-- train.sh                      # Checked LLaMA-Factory training entry point
 |-- vlm_predict.py                # Qwen3-VL adapter inference
 |-- configs/
 |   |-- dataset_info.json         # LLaMA-Factory dataset registration
 |   |-- ensemble.json             # Seven predictors and recorded weights
 |   |-- qwen3_vl_qlora.yaml       # Shared 4-bit QLoRA configuration
-|   `-- training_variants.json    # Epoch count for each local predictor
+|   `-- training_variants.json    # Local predictor dataset mappings
 |-- docs/
 |   |-- api_usage.md              # Development API tokens and cost
 |   |-- augmentation_quality.md   # Aggregate generation and corpus counts
@@ -181,14 +182,27 @@ and dataset policies before use.
 
 ## Local VLM Training and Inference
 
-Register `configs/dataset_info.json` in the local LLaMA-Factory data directory
-and place a locally constructed ShareGPT-format corpus at the configured file
-name. Train each variant with `configs/qwen3_vl_qlora.yaml`, applying the epoch
-count listed in `configs/training_variants.json`:
+Place `configs/dataset_info.json` and the locally constructed ShareGPT-format
+corpora in one private data directory. The expected filenames are
+`base_train.jsonl`, `pattern_train.jsonl`, `operation_train.jsonl`,
+`scaled_operation_train.jsonl`, and `domain_train.jsonl`. Each PPA file contains
+the 3,000-paragraph training split combined with the accepted augmentations for
+that view; the Base file contains only the training split.
+
+Run the checked LLaMA-Factory entry point for each local predictor:
 
 ```bash
-llamafactory-cli train configs/qwen3_vl_qlora.yaml
+DATASET_DIR=path/to/private_training_data \
+MODEL_PATH=path/to/Qwen3-VL-8B-Instruct \
+bash train.sh pattern
 ```
+
+Valid variants are `base`, `pattern`, `operation`, `scaled_operation`, and
+`domain`. The script validates the ShareGPT records, image paths, image-token
+counts, and assistant targets before generating a path-resolved YAML under
+`outputs/`. It uses the shared 4-bit QLoRA recipe in
+`configs/qwen3_vl_qlora.yaml`; set `LLAMAFACTORY_DIR` only when
+`llamafactory-cli` is not launched from an installed environment.
 
 Run a trained Qwen3-VL LoRA adapter on local multimodal records:
 

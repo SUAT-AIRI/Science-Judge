@@ -14,7 +14,8 @@ paragraph-level statistical-stability analysis.
   aggregate keep/review/drop reports;
 - Boundary-aware and Compact-criteria predictor prompts;
 - aggregate development-set token usage and commercial API cost;
-- the Qwen3-VL 4-bit QLoRA configuration and per-variant epoch settings;
+- the Qwen3-VL 4-bit QLoRA configuration, five corpus mappings, and a checked
+  training entry point;
 - local VLM and instruction-guided API inference scripts;
 - predictor order, equal model-vote rule, class multipliers, tie order, and the
   five recorded class-weight candidate vectors;

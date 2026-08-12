@@ -17,6 +17,7 @@ checkpoints/
 *.jsonl
 *.log
 *.tmp
+*.resolved.yaml
 *.zip
 *.pt
 *.bin
