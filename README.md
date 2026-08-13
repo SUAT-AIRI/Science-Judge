@@ -77,8 +77,8 @@ sciencejudge/
 ## Installation
 
 ```bash
-git clone https://github.com/WUfal/NLPCC-sharetask10.git
-cd NLPCC-sharetask10
+git clone https://github.com/WUfal/Science-Judge.git
+cd Science-Judge
 python -m pip install -r requirements.txt
 ```
 
