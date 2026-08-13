@@ -56,21 +56,21 @@ reconstructed from the final corpora.
 
 ## Human Audit
 
-A single author audited a stratified sample of 200 examples from the additional
-500 Scaled Operation examples: 40 examples per operation, sampled with seed
-`20260612`. The audit jointly considered whether the edit was local, realized
-the target negative label, preserved non-target scientific content, and avoided
-an additional error. It assigned one overall quality category per example:
+A single author audited a stratified sample of 100 retained augmentations
+(seed `20260813`), with 25 examples from each PPA strategy. Each example was assessed for target
+label realization, preservation of non-target scientific content, and absence
+of an additional error.
 
-| Operation | Clearly valid | Boundary-ambiguous | Recommended removal |
+| Strategy | Clearly valid | Boundary-ambiguous | Recommended removal |
 |---|---:|---:|---:|
-| Citation entity swap | 34 | 5 | 1 |
-| Neighbor context misbind | 26 | 6 | 8 |
-| Scope broadening | 34 | 4 | 2 |
-| Comparison direction reversal | 36 | 4 | 0 |
-| Appended mechanism clause | 32 | 6 | 2 |
-| **Total** | **162 (81.0%)** | **25 (12.5%)** | **13 (6.5%)** |
+| Pattern PPA | 24 (96%) | 1 (4%) | 0 |
+| Operation PPA | 24 (96%) | 1 (4%) | 0 |
+| Scaled Operation PPA | 24 (96%) | 1 (4%) | 0 |
+| Domain PPA | 22 (88%) | 2 (8%) | 1 (4%) |
+| **Total** | **94 (94%)** | **5 (5%)** | **1 (1%)** |
 
-The three percentages are mutually exclusive audit outcomes, not independent
-rates for label correctness and content preservation. The audit is
-single-author, so inter-annotator agreement is not available.
+Across all 100 examples, 100% realized the designated label, 95% preserved
+non-target content, and 97% introduced no additional error. Four of the six
+non-clearly-valid cases involved scope broadening. The three decision outcomes
+are mutually exclusive; the three criterion rates are evaluated independently.
+The audit is single-author, so inter-annotator agreement is not available.

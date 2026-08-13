@@ -1,6 +1,9 @@
 # Prompt Manifest
 
 The repository releases the prompt templates, not model outputs or task data.
+All labeled few-shot examples and construction summaries embedded in these
+snapshots were derived from the official training split; no development- or
+test-set records or labels are included.
 
 | File | Paper component | Experiment version | SHA-256 |
 |---|---|---|---|

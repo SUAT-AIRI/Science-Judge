@@ -68,7 +68,9 @@ python statistics.py \
   --gold path/to/dev_gold.jsonl \
   --compare pattern_vs_base=pattern.jsonl,base.jsonl \
   --compare system_vs_base=sciencejudge.jsonl,base.jsonl \
+  --compare weighted_vs_unweighted=sciencejudge.jsonl,unweighted.jsonl \
   --samples 10000 \
+  --seed 20260813 \
   --output outputs/statistical_stability.json
 ```
 

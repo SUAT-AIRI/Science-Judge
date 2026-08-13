@@ -11,6 +11,9 @@ __pycache__/
 data/
 images/
 outputs/
+private_audit/
+tmp/
+tools/
 results/
 runs/
 checkpoints/
